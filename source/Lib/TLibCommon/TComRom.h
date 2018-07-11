@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -38,7 +38,7 @@
 #include "CommonDef.h"
 #include<stdio.h>
 #include<iostream>
-#if NH_3D_DMM
+#if NH_3D
 #include "TComWedgelet.h"
 #endif
 //! \ingroup TLibCommon
@@ -90,7 +90,7 @@ extern const UInt   g_uiMinInGroup[ LAST_SIGNIFICANT_GROUPS ];
 extern const UChar  g_aucIntraModeNumFast_UseMPM[MAX_CU_DEPTH];
 extern const UChar  g_aucIntraModeNumFast_NotUseMPM[MAX_CU_DEPTH];
 extern const UChar  g_chroma422IntraAngleMappingTable[NUM_INTRA_MODE];
-#if NH_3D_DMM
+#if NH_3D
 // ====================================================================================================================
 // Depth coding modes
 // ====================================================================================================================

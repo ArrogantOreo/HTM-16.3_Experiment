@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -112,6 +112,13 @@ Void TEncSlice::init( TEncTop* pcEncTop )
 
 }
 
+Void TEncSlice::updateLambda(TComSlice* pSlice, Double dQP)
+{
+  Int iQP = (Int)dQP;
+  Double dLambda = calculateLambda(pSlice, m_gopID, pSlice->getDepth(), pSlice->getSliceQp(), dQP, iQP);
+
+  setUpLambda(pSlice, dLambda, iQP);
+}
 
 
 Void
@@ -187,7 +194,10 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   rpcSlice->initSlice();
   rpcSlice->setPicOutputFlag( true );
   rpcSlice->setPOC( pocCurr );
-#if NH_3D_IC
+  pcPic->setField(isField);
+  m_gopID = iGOPid;
+
+#if NH_3D
   rpcSlice->setApplyIC( false );
 #endif
   // depth computation based on GOP size
@@ -251,6 +261,7 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   {
     eSliceType = B_SLICE; 
   }
+  m_eSliceTypeBaseView = eSliceTypeBaseView;
 #else
   SliceType eSliceType;
 
@@ -295,10 +306,13 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   // QP setting
   // ------------------------------------------------------------------------------------------------------------------
 
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  dQP = m_pcCfg->getQPForPicture(iGOPid, rpcSlice);
+#else
   dQP = m_pcCfg->getQP();
   if(eSliceType!=I_SLICE)
   {
-    if (!(( m_pcCfg->getMaxDeltaQP() == 0 ) && (dQP == -rpcSlice->getSPS()->getQpBDOffset(CHANNEL_TYPE_LUMA) ) && (rpcSlice->getPPS()->getTransquantBypassEnableFlag())))
+    if (!(( m_pcCfg->getMaxDeltaQP() == 0) && (!m_pcCfg->getLumaLevelToDeltaQPMapping().isEnabled()) && (dQP == -rpcSlice->getSPS()->getQpBDOffset(CHANNEL_TYPE_LUMA) ) && (rpcSlice->getPPS()->getTransquantBypassEnabledFlag())))
     {
 #if NH_MV
       dQP += m_pcCfg->getGOPEntry( (eSliceTypeBaseView == I_SLICE) ? MAX_GOP : iGOPid ).m_QPOffset;
@@ -309,7 +323,7 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   }
 
   // modify QP
-  Int* pdQPs = m_pcCfg->getdQPs();
+  const Int* pdQPs = m_pcCfg->getdQPs();
   if ( pdQPs )
   {
     dQP += pdQPs[ rpcSlice->getPOC() ];
@@ -320,10 +334,19 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
     dQP=LOSSLESS_AND_MIXED_LOSSLESS_RD_COST_TEST_QP;
     m_pcCfg->setDeltaQpRD(0);
   }
+#endif
 
   // ------------------------------------------------------------------------------------------------------------------
   // Lambda computation
   // ------------------------------------------------------------------------------------------------------------------
+
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+#if NH_MV
+  const Int temporalId=m_pcCfg->getGOPEntry((eSliceTypeBaseView == I_SLICE) ? MAX_GOP : iGOPid).m_temporalId;
+#else
+  const Int temporalId=m_pcCfg->getGOPEntry(iGOPid).m_temporalId;
+#endif
+#endif
 
   Int iQP;
   Double dOrigQP = dQP;
@@ -334,68 +357,7 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
     // compute QP value
     dQP = dOrigQP + ((iDQpIdx+1)>>1)*(iDQpIdx%2 ? -1 : 1);
 
-    // compute lambda value
-    Int    NumberBFrames = ( m_pcCfg->getGOPSize() - 1 );
-    Int    SHIFT_QP = 12;
-
-#if FULL_NBIT
-    Int    bitdepth_luma_qp_scale = 6 * (rpcSlice->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA) - 8);
-#else
-    Int    bitdepth_luma_qp_scale = 0;
-#endif
-    Double qp_temp = (Double) dQP + bitdepth_luma_qp_scale - SHIFT_QP;
-#if FULL_NBIT
-    Double qp_temp_orig = (Double) dQP - SHIFT_QP;
-#endif
-    // Case #1: I or P-slices (key-frame)
-#if NH_MV
-    Double dQPFactor;
-    if( eSliceType != I_SLICE ) 
-    {
-      dQPFactor = m_pcCfg->getGOPEntry( (eSliceTypeBaseView == I_SLICE) ? MAX_GOP : iGOPid ).m_QPFactor;
-    }
-    else
-#else
-    Double dQPFactor = m_pcCfg->getGOPEntry(iGOPid).m_QPFactor;
-    if ( eSliceType==I_SLICE )
-#endif
-    {
-      if (m_pcCfg->getIntraQpFactor()>=0.0 && m_pcCfg->getGOPEntry(iGOPid).m_sliceType != I_SLICE)
-      {
-        dQPFactor=m_pcCfg->getIntraQpFactor();
-      }
-      else
-      {
-        Double dLambda_scale = 1.0 - Clip3( 0.0, 0.5, 0.05*(Double)(isField ? NumberBFrames/2 : NumberBFrames) );
-        
-        dQPFactor=0.57*dLambda_scale;
-      }
-    }
-    dLambda = dQPFactor*pow( 2.0, qp_temp/3.0 );
-
-    if ( depth>0 )
-    {
-#if FULL_NBIT
-        dLambda *= Clip3( 2.00, 4.00, (qp_temp_orig / 6.0) ); // (j == B_SLICE && p_cur_frm->layer != 0 )
-#else
-        dLambda *= Clip3( 2.00, 4.00, (qp_temp / 6.0) ); // (j == B_SLICE && p_cur_frm->layer != 0 )
-#endif
-    }
-
-    // if hadamard is used in ME process
-    if ( !m_pcCfg->getUseHADME() && rpcSlice->getSliceType( ) != I_SLICE )
-    {
-      dLambda *= 0.95;
-    }
-
-#if W0062_RECALCULATE_QP_TO_ALIGN_WITH_LAMBDA
-    Double lambdaRef = 0.57*pow(2.0, qp_temp/3.0);
-    // QP correction due to modified lambda
-    Double qpOffset = floor((3.0*log(dLambda/lambdaRef)/log(2.0)) +0.5);
-    dQP += qpOffset;
-#endif
-
-    iQP = max( -rpcSlice->getSPS()->getQpBDOffset(CHANNEL_TYPE_LUMA), min( MAX_QP, (Int) floor( dQP + 0.5 ) ) );
+    dLambda = calculateLambda(rpcSlice, iGOPid, depth, dQP, dQP, iQP );
 
     m_vdRdPicLambda[iDQpIdx] = dLambda;
     m_vdRdPicQp    [iDQpIdx] = dQP;
@@ -408,14 +370,15 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   iQP     = m_viRdPicQp    [0];
 
 
+#if !X0038_LAMBDA_FROM_QP_CAPABILITY
 #if NH_MV
   const Int temporalId=m_pcCfg->getGOPEntry((eSliceTypeBaseView == I_SLICE) ? MAX_GOP : iGOPid).m_temporalId;
 #else
   const Int temporalId=m_pcCfg->getGOPEntry(iGOPid).m_temporalId;
 #endif
   const std::vector<Double> &intraLambdaModifiers=m_pcCfg->getIntraLambdaModifier();
+#endif
 
-#if W0038_CQP_ADJ
   if(rpcSlice->getPPS()->getSliceChromaQpFlag())
   {
     const Bool bUseIntraOrPeriodicOffset = rpcSlice->getSliceType()==I_SLICE || (m_pcCfg->getSliceChromaOffsetQpPeriodicity()!=0 && (rpcSlice->getPOC()%m_pcCfg->getSliceChromaOffsetQpPeriodicity())==0);
@@ -434,8 +397,8 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
     rpcSlice->setSliceChromaQpDelta( COMPONENT_Cb, 0 );
     rpcSlice->setSliceChromaQpDelta( COMPONENT_Cr, 0 );
   }
-#endif
 
+#if !X0038_LAMBDA_FROM_QP_CAPABILITY
   Double lambdaModifier;
   if( rpcSlice->getSliceType( ) != I_SLICE || intraLambdaModifiers.empty())
   {
@@ -447,6 +410,8 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   }
 
   dLambda *= lambdaModifier;
+#endif
+
   setUpLambda(rpcSlice, dLambda, iQP);
 
 #if NH_3D_VSO
@@ -506,10 +471,6 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   rpcSlice->setSliceQpBase       ( iQP );
 #endif
   rpcSlice->setSliceQpDelta      ( 0 );
-#if !W0038_CQP_ADJ
-  rpcSlice->setSliceChromaQpDelta( COMPONENT_Cb, 0 );
-  rpcSlice->setSliceChromaQpDelta( COMPONENT_Cr, 0 );
-#endif
   rpcSlice->setUseChromaQpAdj( rpcSlice->getPPS()->getPpsRangeExtension().getChromaQpOffsetListEnabledFlag() );
 #if NH_MV
   rpcSlice->setNumRefIdx(REF_PIC_LIST_0,m_pcCfg->getGOPEntry( (eSliceTypeBaseView == I_SLICE) ? MAX_GOP : iGOPid ).m_numRefPicsActive);
@@ -529,7 +490,7 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   else if (rpcSlice->getPPS()->getDeblockingFilterControlPresentFlag())
   {
     rpcSlice->setDeblockingFilterOverrideFlag( rpcSlice->getPPS()->getDeblockingFilterOverrideEnabledFlag() );
-    rpcSlice->setDeblockingFilterDisable( rpcSlice->getPPS()->getPicDisableDeblockingFilterFlag() );
+    rpcSlice->setDeblockingFilterDisable( rpcSlice->getPPS()->getPPSDeblockingFilterDisabledFlag() );
     if ( !rpcSlice->getDeblockingFilterDisable())
     {
       if ( rpcSlice->getDeblockingFilterOverrideFlag() && eSliceType!=I_SLICE)
@@ -572,11 +533,112 @@ Void TEncSlice::initEncSlice( TComPic* pcPic, const Int pocLast, const Int pocCu
   rpcSlice->setSliceArgument        ( m_pcCfg->getSliceArgument()        );
   rpcSlice->setSliceSegmentMode     ( m_pcCfg->getSliceSegmentMode()     );
   rpcSlice->setSliceSegmentArgument ( m_pcCfg->getSliceSegmentArgument() );
-#if NH_3D_IV_MERGE
+#if NH_3D
 #else
   rpcSlice->setMaxNumMergeCand        ( m_pcCfg->getMaxNumMergeCand()        );
 #endif
 }
+
+Double TEncSlice::calculateLambda( const TComSlice* slice,
+                                   const Int        GOPid, // entry in the GOP table
+                                   const Int        depth, // slice GOP hierarchical depth.
+                                   const Double     refQP, // initial slice-level QP
+                                   const Double     dQP,   // initial double-precision QP
+                                         Int        &iQP )  // returned integer QP.
+{
+  enum   SliceType eSliceType    = slice->getSliceType();
+  const  Bool      isField       = slice->getPic()->isField();
+  const  Int       NumberBFrames = ( m_pcCfg->getGOPSize() - 1 );
+  const  Int       SHIFT_QP      = 12;
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  const Int temporalId=m_pcCfg->getGOPEntry(GOPid).m_temporalId;
+  const std::vector<Double> &intraLambdaModifiers=m_pcCfg->getIntraLambdaModifier();
+#endif
+
+#if FULL_NBIT
+  Int    bitdepth_luma_qp_scale = 6 * (slice->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA) - 8);
+#else
+  Int    bitdepth_luma_qp_scale = 0;
+#endif
+  Double qp_temp = dQP + bitdepth_luma_qp_scale - SHIFT_QP;
+  // Case #1: I or P-slices (key-frame)
+#if NH_MV
+  Double dQPFactor = m_pcCfg->getGOPEntry( (m_eSliceTypeBaseView == I_SLICE) ? MAX_GOP : GOPid ).m_QPFactor;
+#else
+  Double dQPFactor = m_pcCfg->getGOPEntry(GOPid).m_QPFactor;
+#endif
+  if ( eSliceType==I_SLICE )
+  {
+    if (m_pcCfg->getIntraQpFactor()>=0.0 && m_pcCfg->getGOPEntry(GOPid).m_sliceType != I_SLICE)
+    {
+      dQPFactor=m_pcCfg->getIntraQpFactor();
+    }
+    else
+    {
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+      if(m_pcCfg->getLambdaFromQPEnable())
+      {
+        dQPFactor=0.57;
+      }
+      else
+      {
+#endif
+        Double dLambda_scale = 1.0 - Clip3( 0.0, 0.5, 0.05*(Double)(isField ? NumberBFrames/2 : NumberBFrames) );
+        dQPFactor=0.57*dLambda_scale;
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+      }
+#endif
+    }
+  }
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  else if( m_pcCfg->getLambdaFromQPEnable() )
+  {
+    dQPFactor=0.57;
+  }
+#endif
+
+  Double dLambda = dQPFactor*pow( 2.0, qp_temp/3.0 );
+
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  if( !(m_pcCfg->getLambdaFromQPEnable()) && depth>0 )
+#else
+  if ( depth>0 )
+#endif
+  {
+#if FULL_NBIT
+    Double qp_temp_ref_orig = refQP - SHIFT_QP;
+    dLambda *= Clip3( 2.00, 4.00, (qp_temp_ref_orig / 6.0) ); // (j == B_SLICE && p_cur_frm->layer != 0 )
+#else
+    Double qp_temp_ref = refQP + bitdepth_luma_qp_scale - SHIFT_QP;
+    dLambda *= Clip3( 2.00, 4.00, (qp_temp_ref / 6.0) ); // (j == B_SLICE && p_cur_frm->layer != 0 )
+#endif
+  }
+
+  // if hadamard is used in ME process
+  if ( !m_pcCfg->getUseHADME() && slice->getSliceType( ) != I_SLICE )
+  {
+    dLambda *= 0.95;
+  }
+
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  Double lambdaModifier;
+  if( eSliceType != I_SLICE || intraLambdaModifiers.empty())
+  {
+    lambdaModifier = m_pcCfg->getLambdaModifier( temporalId );
+  }
+  else
+  {
+    lambdaModifier = intraLambdaModifiers[ (temporalId < intraLambdaModifiers.size()) ? temporalId : (intraLambdaModifiers.size()-1) ];
+  }
+  dLambda *= lambdaModifier;
+#endif
+
+  iQP = max( -slice->getSPS()->getQpBDOffset(CHANNEL_TYPE_LUMA), min( MAX_QP, (Int) floor( dQP + 0.5 ) ) );
+
+  // NOTE: the lambda modifiers that are sometimes applied later might be best always applied in here.
+  return dLambda;
+}
+
 
 Void TEncSlice::resetQP( TComPic* pic, Int sliceQP, Double lambda )
 {
@@ -834,7 +896,7 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
   }
 #endif
 
-#if NH_3D_IC
+#if NH_3D
   if ( m_pcCfg->getViewIndex() && m_pcCfg->getUseIC() &&
        !( ( pcSlice->getSliceType() == P_SLICE && pcSlice->getPPS()->getUseWP() ) || ( pcSlice->getSliceType() == B_SLICE && pcSlice->getPPS()->getWPBiPred() ) )
      )
@@ -1212,7 +1274,7 @@ Void TEncSlice::encodeSlice   ( TComPic* pcPic, TComOutputBitstream* pcSubstream
       }
     }
 
-#if NH_3D_QTLPC
+#if NH_3D
     pcPic->setReduceBitsFlag(true);
 #endif
     if ( pcSlice->getSPS()->getUseSAO() )
@@ -1284,7 +1346,7 @@ Void TEncSlice::encodeSlice   ( TComPic* pcPic, TComOutputBitstream* pcSubstream
         pcSlice->addSubstreamSize( (pcSubstreams[uiSubStrm].getNumberOfWrittenBits() >> 3) + pcSubstreams[uiSubStrm].countStartCodeEmulations() );
       }
     }
-#if NH_3D_QTLPC
+#if NH_3D
     pcPic->setReduceBitsFlag(false);
 #endif
   } // CTU-loop

@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -56,7 +56,7 @@ class TComMv
 private:
   Short m_iHor;     ///< horizontal component of motion vector
   Short m_iVer;     ///< vertical component of motion vector
-#if NH_3D_NBDV
+#if NH_3D
   Bool  m_bIDV;       
   Short m_iIDVHor;    
   Short m_iIDVVer;   
@@ -71,7 +71,7 @@ public:
   TComMv() :
   m_iHor(0),
   m_iVer(0)
-#if NH_3D_NBDV
+#if NH_3D
   , m_bIDV(false)
   , m_iIDVHor(0)
   , m_iIDVVer(0)
@@ -83,7 +83,7 @@ public:
   TComMv( Short iHor, Short iVer ) :
   m_iHor(iHor),
   m_iVer(iVer)
- #if NH_3D_NBDV
+ #if NH_3D
   , m_bIDV(false)
   , m_iIDVHor(0)
   , m_iIDVVer(0)
@@ -99,7 +99,7 @@ public:
   Void  set       ( Short iHor, Short iVer)     { m_iHor = iHor;  m_iVer = iVer;            }
   Void  setHor    ( Short i )                   { m_iHor = i;                               }
   Void  setVer    ( Short i )                   { m_iVer = i;                               }
-#if NH_3D_NBDV
+#if NH_3D
   Void  setZero   ()                            { m_iHor = m_iVer = 0; m_bIDV = false; m_iIDVHor = m_iIDVVer = 0; m_iIDVVId = 0;  }
   Void   setIDVHor  (Short i)                    {m_iIDVHor = i;}
   Void   setIDVVer  (Short i)                    {m_iIDVVer = i;}
@@ -116,7 +116,7 @@ public:
   Int   getVer    () const { return m_iVer;          }
   Int   getAbsHor () const { return abs( m_iHor );   }
   Int   getAbsVer () const { return abs( m_iVer );   }
-#if NH_3D_NBDV
+#if NH_3D
   Short getIDVHor () const { return m_iIDVHor;       }
   Short getIDVVer () const { return m_iIDVVer;       }
   Bool  getIDVFlag() const { return m_bIDV;          }

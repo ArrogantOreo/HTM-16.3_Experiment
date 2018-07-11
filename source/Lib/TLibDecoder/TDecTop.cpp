@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -36,6 +36,8 @@
 */
 #include "NALread.h"
 #include "TDecTop.h"
+#include "TDecConformance.h"
+
 #if NH_MV
 ParameterSetManager TDecTop::m_parameterSetManager;
 #endif
@@ -226,12 +228,10 @@ Void CamParsCollector::setSlice( const TComSlice* pcSlice )
     return;
   }
 
-#if !H_3D_FCO
   if ( pcSlice->getIsDepth())
   {
     return;
   }
-#endif
 
   Int curPoc = pcSlice->getPOC();
   if( m_firstReceivedPoc == -2 )
@@ -375,6 +375,9 @@ TDecTop::TDecTop()
 #if !NH_MV
   , m_warningMessageSkipPicture(false)
 #endif
+#if MCTS_ENC_CHECK
+  , m_tmctsCheckEnabled(false)
+#endif
   , m_prefixSEINALUs()
 {
 #if !NH_MV
@@ -470,8 +473,12 @@ Void TDecTop::init()
   m_cCavlcDecoder.setDecTop( this );
 #endif
   m_cGopDecoder.init( &m_cEntropyDecoder, &m_cSbacDecoder, &m_cBinCABAC, &m_cCavlcDecoder, &m_cSliceDecoder, &m_cLoopFilter, &m_cSAO);
-  m_cSliceDecoder.init( &m_cEntropyDecoder, &m_cCuDecoder );
+  m_cSliceDecoder.init( &m_cEntropyDecoder, &m_cCuDecoder, &m_conformanceCheck );
+#if MCTS_ENC_CHECK
+  m_cEntropyDecoder.init(&m_cPrediction, &m_conformanceCheck );
+#else
   m_cEntropyDecoder.init(&m_cPrediction);
+#endif
 }
 
 #if !NH_MV
@@ -505,7 +512,11 @@ Void TDecTop::xGetNewPicBuffer ( const TComSPS &sps, const TComPPS &pps, TComPic
   {
     rpcPic = new TComPic();
 
+#if REDUCED_ENCODER_MEMORY
+    rpcPic->create ( sps, pps, false, true);
+#else
     rpcPic->create ( sps, pps, true);
+#endif
 
     m_cListPic.pushBack( rpcPic );
 
@@ -542,7 +553,11 @@ Void TDecTop::xGetNewPicBuffer ( const TComSPS &sps, const TComPPS &pps, TComPic
     m_cListPic.pushBack( rpcPic );
   }
   rpcPic->destroy();
+#if REDUCED_ENCODER_MEMORY
+  rpcPic->create ( sps, pps, false, true);
+#else
   rpcPic->create ( sps, pps, true);
+#endif
 }
 
 Void TDecTop::executeLoopFilters(Int& poc, TComList<TComPic*>*& rpcListPic)
@@ -691,6 +706,9 @@ Void TDecTop::xActivateParameterSets()
 #endif
 
     xParsePrefixSEImessages();
+#if MCTS_ENC_CHECK
+    xAnalysePrefixSEImessages();
+#endif
 
 #if RExt__HIGH_BIT_DEPTH_SUPPORT==0
     if (sps->getSpsRangeExtension().getExtendedPrecisionProcessingFlag() || sps->getBitDepth(CHANNEL_TYPE_LUMA)>12 || sps->getBitDepth(CHANNEL_TYPE_CHROMA)>12 )
@@ -725,7 +743,7 @@ Void TDecTop::xActivateParameterSets()
     pps=pSlice->getPPS();
     sps=pSlice->getSPS();
 
-#if NH_MV
+#if NH_MV    
     pSlice->setPic( m_pcPic );
     vps=pSlice->getVPS();
     // The nuh_layer_id value of the NAL unit containing the PPS that is activated for a layer layerA with nuh_layer_id equal to nuhLayerIdA shall be equal to 0, or nuhLayerIdA, or the nuh_layer_id of a direct or indirect reference layer of layerA.
@@ -771,7 +789,11 @@ Void TDecTop::xActivateParameterSets()
 
     // Recursive structure
     m_cCuDecoder.create ( sps->getMaxTotalCUDepth(), sps->getMaxCUWidth(), sps->getMaxCUHeight(), sps->getChromaFormatIdc() );
+#if MCTS_ENC_CHECK
+    m_cCuDecoder.init   ( &m_cEntropyDecoder, &m_cTrQuant, &m_cPrediction, &m_conformanceCheck );
+#else
     m_cCuDecoder.init   ( &m_cEntropyDecoder, &m_cTrQuant, &m_cPrediction );
+#endif
     m_cTrQuant.init     ( sps->getMaxTrSize() );
 
     m_cSliceDecoder.create();
@@ -806,6 +828,9 @@ Void TDecTop::xActivateParameterSets()
 
     xParsePrefixSEImessages();
 
+#if MCTS_ENC_CHECK
+    xAnalysePrefixSEImessages();
+#endif
     // Check if any new SEI has arrived
     if(!m_SEIs.empty())
     {
@@ -844,6 +869,31 @@ Void TDecTop::xParsePrefixSEImessages()
     m_prefixSEINALUs.pop_front();
   }
 }
+
+#if MCTS_ENC_CHECK
+Void TDecTop::xAnalysePrefixSEImessages()
+{
+  if (m_tmctsCheckEnabled)
+  {
+    SEIMessages mctsSEIs = getSeisByType(m_SEIs, SEI::TEMP_MOTION_CONSTRAINED_TILE_SETS);
+    for (SEIMessages::iterator it = mctsSEIs.begin(); it != mctsSEIs.end(); it++)
+    {
+      SEITempMotionConstrainedTileSets *mcts = (SEITempMotionConstrainedTileSets*)(*it);
+      if (!mcts->m_each_tile_one_tile_set_flag)
+      {
+        printf("cannot (yet) check Temporal constrained MCTS if each_tile_one_tile_set_flag is not enabled\n");
+        exit(1);
+      }
+      else
+      {
+        printf("MCTS check enabled!\n");
+        m_conformanceCheck.enableTMctsCheck(true);
+      }
+    }
+  }
+}
+#endif
+
 
 #if !NH_MV
 Bool TDecTop::xDecodeSlice(InputNALUnit &nalu, Int &iSkipFrame, Int iPOCLastDisplay )
@@ -1022,11 +1072,17 @@ Void TDecTop::decodeSliceHeader(InputNALUnit &nalu )
   // actual decoding starts here
   xActivateParameterSets();
 
-  m_bFirstSliceInSequence = false;
-  m_bFirstSliceInBitstream  = false;
 
 
   TComSlice* pcSlice = m_pcPic->getPicSym()->getSlice(m_uiSliceIdx);
+
+  if (TDecConformanceCheck::doChecking())
+  {
+    m_conformanceCheck.checkSliceActivation(*pcSlice, nalu, *m_pcPic, m_bFirstSliceInBitstream, m_bFirstSliceInSequence, m_bFirstSliceInPicture);
+  }
+
+  m_bFirstSliceInSequence = false;
+  m_bFirstSliceInBitstream  = false;
 
 #endif
 
@@ -1104,10 +1160,8 @@ Void TDecTop::decodeSliceSegment(InputNALUnit &nalu )
           assert( false );
         }
       }
-#if NH_3D_NBDV
+#if NH_3D
       pcSlice->setDefaultRefView();
-#endif
-#if NH_3D_ARP
       pcSlice->setPocsInCurrRPSs();
       pcSlice->setARPStepNum(m_dpb);
 #endif
@@ -1154,7 +1208,7 @@ Void TDecTop::decodeSliceSegment(InputNALUnit &nalu )
 
       //---------------
       pcSlice->setRefPOCList();
-#if  NH_3D_TMVP
+#if  NH_3D
       if(pcSlice->getLayerId())
       {
         pcSlice->generateAlterRefforTMVP();
@@ -1252,7 +1306,7 @@ Void TDecTop::xDecodePPS(const std::vector<UChar> &naluData)
 #if NH_MV
   pps->setLayerId( getLayerId() );
 #endif
-#if NH_3D_DLT
+#if NH_3D
   // create mapping from depth layer indexes to layer ids
   Int j=0;
   for( Int i=0; i<=m_parameterSetManager.getFirstVPS()->getMaxLayersMinus1(); i++ )
@@ -1862,9 +1916,18 @@ Void TDecTop::initFromActiveVps( const TComVPS* vps )
     if ( m_isInOwnTargetDecLayerIdList )
     {
       Int profileIdc = vps->getPTL( vps->getProfileTierLevelIdx( m_targetOlsIdx, lIdx ) )->getGeneralPTL()->getProfileIdc();
-      assert( profileIdc == 1 || profileIdc == 6 || profileIdc == 8 );
 
-      if (  profileIdc == 6 )
+#if !NH_MV_ALLOW_NON_CONFORMING
+      assert( profileIdc == Profile::MAIN || profileIdc == Profile::MULTIVIEWMAIN|| profileIdc == Profile::MAIN3D );
+#else
+      assert( profileIdc == Profile::MAIN || profileIdc == Profile::MAIN10 || profileIdc == Profile::MULTIVIEWMAIN|| profileIdc == Profile::MAIN3D || profileIdc == Profile::NONE || profileIdc == Profile::MULTIVIEWMAIN_NONCONFORMING || profileIdc == Profile::MAIN3D_NONCONFORMING  );
+#endif 
+
+      if (   profileIdc == Profile::MULTIVIEWMAIN
+#if NH_MV_ALLOW_NON_CONFORMING
+      ||     profileIdc == Profile::MULTIVIEWMAIN_NONCONFORMING
+#endif
+        )
       {
         m_decodingProcess = ANNEX_G;
       }
@@ -1872,7 +1935,11 @@ Void TDecTop::initFromActiveVps( const TComVPS* vps )
       {
         m_decodingProcess = ANNEX_H;
       }
-      else if (profileIdc == 8 )
+      else if (profileIdc == Profile::MAIN3D 
+#if NH_MV_ALLOW_NON_CONFORMING
+      ||     profileIdc == Profile::MAIN3D_NONCONFORMING
+#endif  
+        )
       {
         m_decodingProcess = ANNEX_I;
       }

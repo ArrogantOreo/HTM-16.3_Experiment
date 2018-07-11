@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -46,6 +46,10 @@
 #include "TAppEncTop.h"
 #include "TLibEncoder/AnnexBwrite.h"
 
+#if EXTENSION_360_VIDEO
+#include "TAppEncHelper360/TExt360AppEncTop.h"
+#endif
+
 using namespace std;
 
 //! \ingroup TAppEncoder
@@ -56,8 +60,11 @@ using namespace std;
 // ====================================================================================================================
 
 TAppEncTop::TAppEncTop()
+#if NH_MV
+  : m_spsMap( MAX_NUM_SPS ),
+    m_ppsMap( MAX_NUM_PPS )
+#endif
 {
-
 #if NH_MV
   m_vps = new TComVPS; 
 #else
@@ -87,11 +94,7 @@ Void TAppEncTop::xInitLibCfg()
 #endif
   
 #if NH_3D
-  vps.createCamPars(m_iNumberOfViews);  
-#endif
-
-#if NH_3D_DLT
-  TComDLT dlt = TComDLT();
+  vps.createCamPars(m_iNumberOfViews);    
 #endif
 
 #if NH_MV
@@ -139,9 +142,9 @@ Void TAppEncTop::xInitLibCfg()
   xSetLayerIds             ( vps );   
   xSetDimensionIdAndLength ( vps );
   xSetDependencies         ( vps );
-  xSetRepFormat            ( vps ); 
-  xSetProfileTierLevel     ( vps ); 
-  xSetLayerSets            ( vps ); 
+  xSetRepFormat            ( vps );   
+  xSetLayerSets            ( vps );   
+  xSetProfileTierLevel     ( vps );   
   xSetDpbSize              ( vps ); 
   xSetVPSVUI               ( vps ); 
 #if NH_3D
@@ -150,9 +153,14 @@ Void TAppEncTop::xInitLibCfg()
 #if NH_3D_VSO || NH_3D
   m_ivPicLists.setVPS      ( &vps );
 #endif
-#if NH_3D_DLT
+#if NH_3D
+  TComDLT dlt = TComDLT();
   xDeriveDltArray          ( vps, &dlt );
 #endif
+
+
+  xDeriveParameterSetIds( vps );
+
   if ( m_targetEncLayerIdList.size() == 0 )
   {
     for (Int i = 0; i < m_numberOfLayers; i++ )
@@ -181,31 +189,32 @@ Void TAppEncTop::xInitLibCfg()
     vps.printLayerDependencies();
     vps.printLayerSets(); 
     vps.printPTL(); 
+    vps.printRepFormat();
   }
 
 #if NH_3D
   // Set 3d tool parameters
   for (Int d = 0; d < 2; d++)
   {  
-    m_sps3dExtension.setIvDiMcEnabledFlag          ( d, m_ivMvPredFlag[d]       );
-    m_sps3dExtension.setIvMvScalEnabledFlag       ( d, m_ivMvScalingFlag[d]    );
+    m_sps3dExtension.setIvDiMcEnabledFlag             ( d, m_ivMvPredFlag[d]       );
+    m_sps3dExtension.setIvMvScalEnabledFlag           ( d, m_ivMvScalingFlag[d]    );
     if (d == 0 )
     {    
-      m_sps3dExtension.setLog2IvmcSubPbSizeMinus3   ( d, m_log2SubPbSizeMinus3   );
-      m_sps3dExtension.setIvResPredEnabledFlag         ( d, m_ivResPredFlag         );
-      m_sps3dExtension.setDepthRefEnabledFlag   ( d, m_depthRefinementFlag   );
-      m_sps3dExtension.setVspMcEnabledFlag ( d, m_viewSynthesisPredFlag );
-      m_sps3dExtension.setDbbpEnabledFlag ( d, m_depthBasedBlkPartFlag );
+      m_sps3dExtension.setLog2IvmcSubPbSizeMinus3     ( d, m_log2SubPbSizeMinus3   );
+      m_sps3dExtension.setIvResPredEnabledFlag        ( d, m_ivResPredFlag         );
+      m_sps3dExtension.setDepthRefEnabledFlag         ( d, m_depthRefinementFlag   );
+      m_sps3dExtension.setVspMcEnabledFlag            ( d, m_viewSynthesisPredFlag );
+      m_sps3dExtension.setDbbpEnabledFlag             ( d, m_depthBasedBlkPartFlag );
     }
     else
     {    
-      m_sps3dExtension.setTexMcEnabledFlag               ( d, m_mpiFlag               );
-      m_sps3dExtension.setLog2TexmcSubPbSizeMinus3( d, m_log2MpiSubPbSizeMinus3);
-      m_sps3dExtension.setIntraContourEnabledFlag      ( d, m_intraContourFlag      );
-      m_sps3dExtension.setIntraDcOnlyWedgeEnabledFlag     ( d, m_intraSdcFlag || m_intraWedgeFlag     );
-      m_sps3dExtension.setCqtCuPartPredEnabledFlag            ( d, m_qtPredFlag            );
-      m_sps3dExtension.setInterDcOnlyEnabledFlag          ( d, m_interSdcFlag          );
-      m_sps3dExtension.setSkipIntraEnabledFlag    ( d, m_depthIntraSkipFlag    );  
+      m_sps3dExtension.setTexMcEnabledFlag            ( d, m_mpiFlag               );
+      m_sps3dExtension.setLog2TexmcSubPbSizeMinus3    ( d, m_log2MpiSubPbSizeMinus3);
+      m_sps3dExtension.setIntraContourEnabledFlag     ( d, m_intraContourFlag      );
+      m_sps3dExtension.setIntraDcOnlyWedgeEnabledFlag ( d, m_intraSdcFlag || m_intraWedgeFlag     );
+      m_sps3dExtension.setCqtCuPartPredEnabledFlag    ( d, m_qtPredFlag            );
+      m_sps3dExtension.setInterDcOnlyEnabledFlag      ( d, m_interSdcFlag          );
+      m_sps3dExtension.setSkipIntraEnabledFlag        ( d, m_depthIntraSkipFlag    );  
     }
   }
 #endif
@@ -215,7 +224,11 @@ Void TAppEncTop::xInitLibCfg()
   for(Int layerIdInVps = 0; layerIdInVps < m_numberOfLayers; layerIdInVps++)
   {
     m_frameRcvd                 .push_back(0);
+#if NH_MV
+    m_acTEncTopList             .push_back(new TEncTop( m_spsMap, m_ppsMap ) ); 
+#else
     m_acTEncTopList             .push_back(new TEncTop); 
+#endif
     m_acTVideoIOYuvInputFileList.push_back(new TVideoIOYuv);
     m_acTVideoIOYuvReconFileList.push_back(new TVideoIOYuv);
 #if NH_3D    
@@ -260,23 +273,19 @@ Void TAppEncTop::xInitLibCfg()
 
   for(Int layerIdInVps = 0; layerIdInVps < m_numberOfLayers; layerIdInVps++)
   {
+    Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layerIdInVps];
     m_cListPicYuvRec            .push_back(new TComList<TComPicYuv*>) ;
-
-#if !NH_MV
-    m_ivPicLists.push_back( m_acTEncTopList[ layerIdInVps ]->getListPic()  ); 
-#endif
-
     TEncTop& m_cTEncTop = *m_acTEncTopList[ layerIdInVps ];  // It is not a member, but this name helps avoiding code duplication !!!
 
     Int layerId = vps.getLayerIdInNuh          ( layerIdInVps );
-#if NH_MV
     m_ivPicLists.getSubDpb( layerId, true ); 
-#endif
 
     m_cTEncTop.setLayerIdInVps                 ( layerIdInVps ); 
     m_cTEncTop.setLayerId                      ( layerId );    
     m_cTEncTop.setViewId                       ( vps.getViewId      (  layerId ) );
     m_cTEncTop.setViewIndex                    ( vps.getViewIndex   (  layerId ) );
+    m_cTEncTop.setSendParameterSets            ( m_sendParameterSets[ layerIdInVps ]  );
+    m_cTEncTop.setParameterSetId               ( m_parameterSetId   [ layerIdInVps ]  );
 #if NH_3D_VSO || NH_3D
     Bool isDepth    = ( vps.getDepthId     ( layerId ) != 0  ) ;
     Bool isAuxDepth = ( vps.getAuxId       ( layerId ) ==  2 ) ; // TBD: define 2 as AUX_DEPTH
@@ -304,20 +313,15 @@ Void TAppEncTop::xInitLibCfg()
     m_cTEncTop.setDWeight                      ( isDepth || isAuxDepth ? m_iDWeight             : 0     );
 #endif // H_3D_VSO
 #if NH_3D
-#if NH_3D_IC
     m_cTEncTop.setUseIC                        ( vps.getViewIndex( layerId ) == 0 || isDepth ? false : m_abUseIC );
     m_cTEncTop.setUseICLowLatencyEnc           ( m_bUseLowLatencyICEnc );
-#endif
 
-    
     m_cTEncTop.setUseDMM                       ( isDepth ? m_intraWedgeFlag   : false );
     m_cTEncTop.setUseSDC                       ( isDepth ? m_intraSdcFlag     : false );
     m_cTEncTop.setUseDLT                       ( isDepth ? m_useDLT   : false );
-#endif
-#if NH_3D_QTL
+
     m_cTEncTop.setUseQTL                       ( isDepth || isAuxDepth ? m_bUseQTL  : false );
-#endif
-#if NH_3D
+
     m_cTEncTop.setSps3dExtension               ( m_sps3dExtension );
 #endif // NH_3D
 
@@ -325,17 +329,33 @@ Void TAppEncTop::xInitLibCfg()
 #endif  // NH_MV
   m_cTEncTop.setVPS(&vps);
 
-#if NH_3D_DLT
+#if NH_3D
   m_cTEncTop.setDLT(dlt);
 #endif
 
 #if NH_MV
-  m_cTEncTop.setProfile                                           ( m_profiles[0]);
-  m_cTEncTop.setLevel                                             ( m_levelTier[0], m_level[0] );
+  // These values go to the SPS of the base layer only and should apply as follows:
+  // –  If the profile_tier_level( ) syntax structure is included in an active SPS for the base layer 
+  //    or is the profile_tier_level( ) syntax structure VpsProfileTierLevel[ 0 ], 
+  //    it applies to the OLS containing all layers in the bitstream but with only the base layer being the output layer.
+  // –  Otherwise, if the profile_tier_level( ) syntax structure is included in an active SPS 
+  //    for an independent non-base layer with nuh_layer_id equal to layerId, it applies to the output bitstream 
+  //    of the independent non-base layer rewriting process of clause F.10.2 with the input variables assignedBaseLayerId equal to layerId and tIdTarget equal to 6.
+
+  m_cTEncTop.setProfile                                           ( m_profiles[0]                       );
+  m_cTEncTop.setLevel                                             ( m_levelTier[0], m_level[0]          );
+  m_cTEncTop.setProgressiveSourceFlag                             ( m_progressiveSourceFlags        [0] );
+  m_cTEncTop.setInterlacedSourceFlag                              ( m_interlacedSourceFlags         [0] );
+  m_cTEncTop.setNonPackedConstraintFlag                           ( m_nonPackedConstraintFlags      [0] );
+  m_cTEncTop.setFrameOnlyConstraintFlag                           ( m_frameOnlyConstraintFlags      [0] );
+  m_cTEncTop.setBitDepthConstraintValue                           ( m_bitDepthConstraints           [0] );
+  m_cTEncTop.setChromaFormatConstraintValue                       ( m_chromaFormatConstraints       [0] );
+  m_cTEncTop.setIntraConstraintFlag                               ( m_intraConstraintFlags          [0] );
+  m_cTEncTop.setOnePictureOnlyConstraintFlag                      ( m_onePictureOnlyConstraintFlags [0] );
+  m_cTEncTop.setLowerBitRateConstraintFlag                        ( m_lowerBitRateConstraintFlags   [0] );
 #else
   m_cTEncTop.setProfile                                           ( m_profile);
   m_cTEncTop.setLevel                                             ( m_levelTier, m_level);
-#endif
   m_cTEncTop.setProgressiveSourceFlag                             ( m_progressiveSourceFlag);
   m_cTEncTop.setInterlacedSourceFlag                              ( m_interlacedSourceFlag);
   m_cTEncTop.setNonPackedConstraintFlag                           ( m_nonPackedConstraintFlag);
@@ -346,17 +366,29 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setOnePictureOnlyConstraintFlag                      ( m_onePictureOnlyConstraintFlag );
   m_cTEncTop.setLowerBitRateConstraintFlag                        ( m_lowerBitRateConstraintFlag );
 
+#endif
+
   m_cTEncTop.setPrintMSEBasedSequencePSNR                         ( m_printMSEBasedSequencePSNR);
   m_cTEncTop.setPrintFrameMSE                                     ( m_printFrameMSE);
   m_cTEncTop.setPrintSequenceMSE                                  ( m_printSequenceMSE);
+#if JVET_F0064_MSSSIM
+  m_cTEncTop.setPrintMSSSIM                                       ( m_printMSSSIM );
+#endif
   m_cTEncTop.setCabacZeroWordPaddingEnabled                       ( m_cabacZeroWordPaddingEnabled );
 
   m_cTEncTop.setFrameRate                                         ( m_iFrameRate );
   m_cTEncTop.setFrameSkip                                         ( m_FrameSkip );
   m_cTEncTop.setTemporalSubsampleRatio                            ( m_temporalSubsampleRatio );
+#if NH_MV
+  m_cTEncTop.setSourceWidth                                       ( m_iSourceWidths [repFormatIdx] );
+  m_cTEncTop.setSourceHeight                                      ( m_iSourceHeights[repFormatIdx] );
+
+  m_cTEncTop.setConformanceWindow                                 ( m_confWinLefts[repFormatIdx], m_confWinRights[repFormatIdx], m_confWinTops[repFormatIdx], m_confWinBottoms[repFormatIdx] );
+#else
   m_cTEncTop.setSourceWidth                                       ( m_iSourceWidth );
   m_cTEncTop.setSourceHeight                                      ( m_iSourceHeight );
   m_cTEncTop.setConformanceWindow                                 ( m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom );
+#endif
   m_cTEncTop.setFramesToBeEncoded                                 ( m_framesToBeEncoded );
 
   //====== Coding Structure ========
@@ -367,8 +399,11 @@ Void TAppEncTop::xInitLibCfg()
 #endif
   m_cTEncTop.setDecodingRefreshType                               ( m_iDecodingRefreshType );
   m_cTEncTop.setGOPSize                                           ( m_iGOPSize );
+#if JCTVC_Y0038_PARAMS
+  m_cTEncTop.setReWriteParamSetsFlag                              ( m_bReWriteParamSetsFlag );
+#endif
 #if NH_MV
-  m_cTEncTop.setGopList                                           ( m_GOPListMvc[layerIdInVps] );
+  m_cTEncTop.setGopList                                           ( xGetGopEntries(layerIdInVps) );
   m_cTEncTop.setExtraRPSs                                         ( m_extraRPSsMvc[layerIdInVps] );
   for(Int i = 0; i < MAX_TLAYER; i++)
   {
@@ -397,7 +432,16 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setQP                                                ( m_iQP );
 #endif
 
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  m_cTEncTop.setIntraQPOffset                                     ( m_intraQPOffset );
+  m_cTEncTop.setLambdaFromQPEnable                                ( m_lambdaFromQPEnable );
+#endif
+#if NH_MV
+  m_cTEncTop.setPad                                               ( &m_aiPads[ repFormatIdx ][0] );
+#else
   m_cTEncTop.setPad                                               ( m_aiPad );
+#endif
+
   m_cTEncTop.setAccessUnitDelimiter                               ( m_AccessUnitDelimiter );
 #if NH_MV
   m_cTEncTop.setMaxTempLayer                                      ( m_maxTempLayerMvc[layerIdInVps] );
@@ -417,11 +461,7 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setLoopFilterOffsetInPPS                             ( m_loopFilterOffsetInPPS );
   m_cTEncTop.setLoopFilterBetaOffset                              ( m_loopFilterBetaOffsetDiv2  );
   m_cTEncTop.setLoopFilterTcOffset                                ( m_loopFilterTcOffsetDiv2    );
-#if W0038_DB_OPT
   m_cTEncTop.setDeblockingFilterMetric                            ( m_deblockingFilterMetric );
-#else
-  m_cTEncTop.setDeblockingFilterMetric                            ( m_DeblockingFilterMetric );
-#endif
 
   //====== Motion search ========
   m_cTEncTop.setDisableIntraPUsInInterSlices                      ( m_bDisableIntraPUsInInterSlices );
@@ -443,12 +483,11 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setDiffCuChromaQpOffsetDepth                         ( m_diffCuChromaQpOffsetDepth );
   m_cTEncTop.setChromaCbQpOffset                                  ( m_cbQpOffset     );
   m_cTEncTop.setChromaCrQpOffset                                  ( m_crQpOffset  );
-#if W0038_CQP_ADJ
+  m_cTEncTop.setWCGChromaQpControl                                ( m_wcgChromaQpControl );
   m_cTEncTop.setSliceChromaOffsetQpIntraOrPeriodic                ( m_sliceChromaQpOffsetPeriodicity, m_sliceChromaQpOffsetIntraOrPeriodic );
-#endif
 
-#if NH_3D
-  m_cTEncTop.setChromaFormatIdc                                   ( isDepth ? CHROMA_400 : m_chromaFormatIDC );
+#if NH_MV
+  m_cTEncTop.setChromaFormatIdc                                   ( m_chromaFormatIDCs[ repFormatIdx ] );
 #else
   m_cTEncTop.setChromaFormatIdc                                   ( m_chromaFormatIDC  );
 #endif
@@ -465,7 +504,12 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setWeightedPredictionMethod( m_weightedPredictionMethod );
 
   //====== Tool list ========
+  m_cTEncTop.setLumaLevelToDeltaQPControls                        ( m_lumaLevelToDeltaQPMapping );
+#if X0038_LAMBDA_FROM_QP_CAPABILITY
+  m_cTEncTop.setDeltaQpRD( (m_costMode==COST_LOSSLESS_CODING) ? 0 : m_uiDeltaQpRD );
+#else
   m_cTEncTop.setDeltaQpRD                                         ( m_uiDeltaQpRD  );
+#endif
   m_cTEncTop.setFastDeltaQp                                       ( m_bFastDeltaQP  );
   m_cTEncTop.setUseASR                                            ( m_bUseASR      );
   m_cTEncTop.setUseHADME                                          ( m_bUseHADME    );
@@ -476,13 +520,15 @@ Void TAppEncTop::xInitLibCfg()
 #endif
   m_cTEncTop.setUseRDOQ                                           ( m_useRDOQ     );
   m_cTEncTop.setUseRDOQTS                                         ( m_useRDOQTS   );
-#if T0196_SELECTIVE_RDOQ
   m_cTEncTop.setUseSelectiveRDOQ                                  ( m_useSelectiveRDOQ );
-#endif
   m_cTEncTop.setRDpenalty                                         ( m_rdPenalty );
   m_cTEncTop.setMaxCUWidth                                        ( m_uiMaxCUWidth );
   m_cTEncTop.setMaxCUHeight                                       ( m_uiMaxCUHeight );
+#if NH_MV
+  m_cTEncTop.setMaxTotalCUDepth                                   ( m_uiMaxTotalCUDepth[ repFormatIdx] );
+#else
   m_cTEncTop.setMaxTotalCUDepth                                   ( m_uiMaxTotalCUDepth );
+#endif
   m_cTEncTop.setLog2DiffMaxMinCodingBlockSize                     ( m_uiLog2DiffMaxMinCodingBlockSize );
   m_cTEncTop.setQuadtreeTULog2MaxSize                             ( m_uiQuadtreeTULog2MaxSize );
   m_cTEncTop.setQuadtreeTULog2MinSize                             ( m_uiQuadtreeTULog2MinSize );
@@ -523,8 +569,13 @@ Void TAppEncTop::xInitLibCfg()
   // set internal bit-depth and constants
   for (UInt channelType = 0; channelType < MAX_NUM_CHANNEL_TYPE; channelType++)
   {
+#if NH_MV
+    m_cTEncTop.setBitDepth((ChannelType)channelType, m_internalBitDepths[repFormatIdx][channelType]);
+    m_cTEncTop.setPCMBitDepth((ChannelType)channelType, m_bPCMInputBitDepthFlag ? m_MSBExtendedBitDepths[repFormatIdx][channelType] : m_internalBitDepths[repFormatIdx][channelType]);
+#else
     m_cTEncTop.setBitDepth((ChannelType)channelType, m_internalBitDepth[channelType]);
     m_cTEncTop.setPCMBitDepth((ChannelType)channelType, m_bPCMInputBitDepthFlag ? m_MSBExtendedBitDepth[channelType] : m_internalBitDepth[channelType]);
+#endif
   }
 
   m_cTEncTop.setPCMLog2MaxSize                                    ( m_pcmLog2MaxSize);
@@ -561,9 +612,7 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setMaxNumOffsetsPerPic                               ( m_maxNumOffsetsPerPic);
 
   m_cTEncTop.setSaoCtuBoundary                                    ( m_saoCtuBoundary);
-#if OPTIONAL_RESET_SAO_ENCODING_AFTER_IRAP
   m_cTEncTop.setSaoResetEncoderStateAfterIRAP                     ( m_saoResetEncoderStateAfterIRAP);
-#endif
   m_cTEncTop.setPCMInputBitDepthFlag                              ( m_bPCMInputBitDepthFlag);
   m_cTEncTop.setPCMFilterDisableFlag                              ( m_bPCMFilterDisableFlag);
 
@@ -619,6 +668,9 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setSOPDescriptionSEIEnabled                          ( m_SOPDescriptionSEIEnabled );
   m_cTEncTop.setScalableNestingSEIEnabled                         ( m_scalableNestingSEIEnabled );
   m_cTEncTop.setTMCTSSEIEnabled                                   ( m_tmctsSEIEnabled );
+#if MCTS_ENC_CHECK
+  m_cTEncTop.setTMCTSSEITileConstraint                            ( m_tmctsSEITileConstraint );
+#endif
   m_cTEncTop.setTimeCodeSEIEnabled                                ( m_timeCodeSEIEnabled );
   m_cTEncTop.setNumberOfTimeSets                                  ( m_timeCodeSEINumTs );
   for(Int i = 0; i < m_timeCodeSEINumTs; i++)
@@ -638,11 +690,11 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setKneeSEIOutputKneePoint                            ( m_kneeSEIOutputKneePoint );
   m_cTEncTop.setColourRemapInfoSEIFileRoot                        ( m_colourRemapSEIFileRoot );
   m_cTEncTop.setMasteringDisplaySEI                               ( m_masteringDisplay );
-#if U0033_ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI
   m_cTEncTop.setSEIAlternativeTransferCharacteristicsSEIEnable    ( m_preferredTransferCharacteristics>=0     );
   m_cTEncTop.setSEIPreferredTransferCharacteristics               ( UChar(m_preferredTransferCharacteristics) );
-#endif
-
+  m_cTEncTop.setSEIGreenMetadataInfoSEIEnable                     ( m_greenMetadataType > 0 );
+  m_cTEncTop.setSEIGreenMetadataType                              ( UChar(m_greenMetadataType) );
+  m_cTEncTop.setSEIXSDMetricType                                  ( UChar(m_xsdMetricType) );
 #if NH_MV
   m_cTEncTop.setSeiMessages                                       ( &m_seiMessages ); 
 #endif
@@ -666,7 +718,8 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setTMVPModeId                                        ( m_TMVPModeId );
   m_cTEncTop.setUseScalingListId                                  ( m_useScalingListId  );
   m_cTEncTop.setScalingListFileName                               ( m_scalingListFileName );
-  m_cTEncTop.setSignHideFlag                                      ( m_signHideFlag);
+  m_cTEncTop.setSignDataHidingEnabledFlag                         ( m_signDataHidingEnabledFlag);
+
 #if KWU_RC_VIEWRC_E0227 || KWU_RC_MADPRED_E0227
   if(!m_cTEncTop.getIsDepth())    //only for texture
   {
@@ -687,11 +740,9 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setUseLCUSeparateModel                               ( m_RCUseLCUSeparateModel );
   m_cTEncTop.setInitialQP                                         ( m_RCInitialQP );
   m_cTEncTop.setForceIntraQP                                      ( m_RCForceIntraQP );
-#if U0132_TARGET_BITS_SATURATION
   m_cTEncTop.setCpbSaturationEnabled                              ( m_RCCpbSaturationEnabled );
   m_cTEncTop.setCpbSize                                           ( m_RCCpbSize );
   m_cTEncTop.setInitialCpbFullness                                ( m_RCInitialCpbFullness );
-#endif
 
 #if KWU_RC_MADPRED_E0227
   if(m_cTEncTop.getUseRateCtrl() && !m_cTEncTop.getIsDepth())
@@ -760,7 +811,7 @@ Void TAppEncTop::xInitLibCfg()
     }
   }
 #endif
-  m_cTEncTop.setTransquantBypassEnableFlag                        ( m_TransquantBypassEnableFlag );
+  m_cTEncTop.setTransquantBypassEnabledFlag                       ( m_TransquantBypassEnabledFlag );
   m_cTEncTop.setCUTransquantBypassFlagForceValue                  ( m_CUTransquantBypassFlagForce );
   m_cTEncTop.setCostMode                                          ( m_costMode );
   m_cTEncTop.setUseRecalculateQPAccordingToLambda                 ( m_recalculateQPAccordingToLambda );
@@ -811,10 +862,20 @@ Void TAppEncTop::xInitLibCfg()
   {
     if ( m_uiVSOMode == 4 )
     {
+
+      for( Int i = 1; i < m_numRepFormats; i++)
+      {
+        if ( m_iSourceWidths[0] != m_iSourceWidths[i] || m_iSourceHeights[0] != m_iSourceHeights[i] )
+        {
+          std::cout << "Enabling the RM requires equal size of all layers." << std::endl;
+          AOF( false );
+        }
+      }
+
 #if H_3D_VSO_EARLY_SKIP
-      m_cRendererModel.create( m_cRenModStrParser.getNumOfBaseViews(), m_cRenModStrParser.getNumOfModels(), m_iSourceWidth, m_uiMaxCUHeight , LOG2_DISP_PREC_LUT, 0, true, m_bVSOEarlySkip );
+      m_cRendererModel.create( m_cRenModStrParser.getNumOfBaseViews(), m_cRenModStrParser.getNumOfModels(), m_iSourceWidths[0], m_uiMaxCUHeight , LOG2_DISP_PREC_LUT, 0, true, m_bVSOEarlySkip );
 #else
-      m_cRendererModel.create( m_cRenModStrParser.getNumOfBaseViews(), m_cRenModStrParser.getNumOfModels(), m_iSourceWidth, m_uiMaxCUHeight , LOG2_DISP_PREC_LUT, 0 , true);
+      m_cRendererModel.create( m_cRenModStrParser.getNumOfBaseViews(), m_cRenModStrParser.getNumOfModels(), m_iSourceWidths[0], m_uiMaxCUHeight , LOG2_DISP_PREC_LUT, 0 , true);
 #endif
       for ( Int layer = 0; layer < m_numberOfLayers ; layer++ )
       {
@@ -850,25 +911,26 @@ Void TAppEncTop::xCreateLib()
 #if NH_MV
   // initialize global variables
   initROM();
-#if NH_3D_DMM
+#if NH_3D
   initWedgeLists( true );
 #endif
 
   for( Int layer=0; layer < m_numberOfLayers; layer++)
   {
-    m_acTVideoIOYuvInputFileList[layer]->open( m_pchInputFileList[layer],     false, m_inputBitDepth, m_MSBExtendedBitDepth, m_internalBitDepth );  // read  mode
-    m_acTVideoIOYuvInputFileList[layer]->skipFrames( m_FrameSkip, m_iSourceWidth - m_aiPad[0], m_iSourceHeight - m_aiPad[1], m_InputChromaFormatIDC);
+    Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layer];
+    m_acTVideoIOYuvInputFileList[layer]->open( m_pchInputFileList[layer],     false, &m_inputBitDepths[repFormatIdx][0], &m_MSBExtendedBitDepths[repFormatIdx][0], &m_internalBitDepths[repFormatIdx][0] );  // read  mode
+    m_acTVideoIOYuvInputFileList[layer]->skipFrames( m_FrameSkip, m_iSourceWidths[repFormatIdx] - m_aiPads[repFormatIdx][0], m_iSourceHeights[repFormatIdx] - m_aiPads[repFormatIdx][1], m_InputChromaFormatIDC[repFormatIdx]);
 
     if (m_pchReconFileList[layer])
     {
-      m_acTVideoIOYuvReconFileList[layer]->open( m_pchReconFileList[layer], true, m_outputBitDepth, m_outputBitDepth, m_internalBitDepth);  // write mode
+      m_acTVideoIOYuvReconFileList[layer]->open( m_pchReconFileList[layer], true, &m_outputBitDepths[repFormatIdx][0], &m_outputBitDepths[repFormatIdx][0], &m_internalBitDepths[repFormatIdx][0]);  // write mode
     }
     m_acTEncTopList[layer]->create();
   }
 #else
   // Video I/O
   m_cTVideoIOYuvInputFile.open( m_inputFileName,     false, m_inputBitDepth, m_MSBExtendedBitDepth, m_internalBitDepth );  // read  mode
-  m_cTVideoIOYuvInputFile.skipFrames(m_FrameSkip, m_iSourceWidth - m_aiPad[0], m_iSourceHeight - m_aiPad[1], m_InputChromaFormatIDC);
+  m_cTVideoIOYuvInputFile.skipFrames(m_FrameSkip, m_inputFileWidth, m_inputFileHeight, m_InputChromaFormatIDC);
 
   if (!m_reconFileName.empty())
   {
@@ -948,7 +1010,7 @@ Void TAppEncTop::encode()
     exit(EXIT_FAILURE);
   }
 
-#if !NH_3D
+#if !NH_MV
   TComPicYuv*       pcPicYuvOrg = new TComPicYuv;
 #endif
   TComPicYuv*       pcPicYuvRec = NULL;
@@ -957,8 +1019,9 @@ Void TAppEncTop::encode()
   xInitLibCfg();
   xCreateLib();
   xInitLib(m_isField);
-
+#if NH_MV
   printChromaFormat();
+#endif
 
   // main encoder loop
 #if NH_MV
@@ -984,14 +1047,14 @@ Void TAppEncTop::encode()
 
   list<AccessUnit> outputAccessUnits; ///< list of access units to write out.  is populated by the encoding process
   
-#if NH_3D
-  TComPicYuv* picYuvOrg[2]; 
-  TComPicYuv  picYuvTrueOrg[2]; 
-  for (Int d = 0; d < 2 ; d++)
-  {
+#if NH_MV
+  std::vector<TComPicYuv*> picYuvOrg    ( m_numRepFormats ); 
+  std::vector<TComPicYuv > picYuvTrueOrg( m_numRepFormats ); 
+  for (Int d = 0; d < m_numRepFormats ; d++)
+  { 
     picYuvOrg[d] = new TComPicYuv;
-    picYuvOrg[d]   ->create( m_iSourceWidth, m_isField ? m_iSourceHeightOrg : m_iSourceHeight, ( d > 0 ) ? CHROMA_400 : m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
-    picYuvTrueOrg[d].create( m_iSourceWidth, m_isField ? m_iSourceHeightOrg : m_iSourceHeight, ( d > 0 ) ? CHROMA_400 : m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
+    picYuvOrg[d]   ->create( m_iSourceWidths[d], m_isField ? m_iSourceHeightOrgs[d] : m_iSourceHeights[d], m_chromaFormatIDCs[d], m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[d], true );
+    picYuvTrueOrg[d].create( m_iSourceWidths[d], m_isField ? m_iSourceHeightOrgs[d] : m_iSourceHeights[d], m_chromaFormatIDCs[d], m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[d], true );
   }
 #else
   TComPicYuv cPicYuvTrueOrg;
@@ -1008,15 +1071,22 @@ Void TAppEncTop::encode()
     cPicYuvTrueOrg.create(m_iSourceWidth, m_iSourceHeight, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
   }
 #endif
+
+
+#if EXTENSION_360_VIDEO
+  TExt360AppEncTop           ext360(*this, m_cTEncTop.getGOPEncoder()->getExt360Data(), *(m_cTEncTop.getGOPEncoder()), *pcPicYuvOrg);
+#endif
+
 #if NH_MV
   while ( (m_targetEncLayerIdList.size() != 0 ) && !allEos )
   {
     for(Int layer=0; layer < m_numberOfLayers; layer++ )
     {
-#if NH_3D
-      TComPicYuv* pcPicYuvOrg    =  picYuvOrg    [ m_depthFlag[layer] ];
-      TComPicYuv& cPicYuvTrueOrg =  picYuvTrueOrg[ m_depthFlag[layer] ];
-#endif
+      Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layer];
+
+      TComPicYuv* pcPicYuvOrg    =  picYuvOrg    [ repFormatIdx ];
+      TComPicYuv& cPicYuvTrueOrg =  picYuvTrueOrg[ repFormatIdx ];
+
       if (!xLayerIdInTargetEncLayerIdList( m_vps->getLayerIdInNuh( layer ) ))
       {
         continue; 
@@ -1029,7 +1099,7 @@ Void TAppEncTop::encode()
         xGetBuffer(pcPicYuvRec, layer);
 
         // read input YUV file        
-        m_acTVideoIOYuvInputFileList[layer]->read      ( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, m_InputChromaFormatIDC );
+        m_acTVideoIOYuvInputFileList[layer]->read      ( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, &m_aiPads[repFormatIdx][0], m_InputChromaFormatIDC[repFormatIdx] );
         m_acTEncTopList             [layer]->initNewPic( pcPicYuvOrg );
 
         // increase number of received frames
@@ -1061,9 +1131,10 @@ Void TAppEncTop::encode()
 #endif
       for(Int layer=0; layer < m_numberOfLayers; layer++ )
       {
-#if NH_3D
-        TComPicYuv* pcPicYuvOrg    =  picYuvOrg    [ m_depthFlag[layer] ];
-        TComPicYuv& cPicYuvTrueOrg =  picYuvTrueOrg[ m_depthFlag[layer] ];
+        Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layer];
+#if NH_MV
+        TComPicYuv* pcPicYuvOrg    =  picYuvOrg    [ repFormatIdx ];
+        TComPicYuv& cPicYuvTrueOrg =  picYuvTrueOrg[ repFormatIdx ];
 #endif
         if (!xLayerIdInTargetEncLayerIdList( m_vps->getLayerIdInNuh( layer ) ))
         {
@@ -1103,9 +1174,19 @@ Void TAppEncTop::encode()
   {
     // get buffers
     xGetBuffer(pcPicYuvRec);
-
     // read input YUV file
+#if EXTENSION_360_VIDEO
+    if (ext360.isEnabled())
+    {
+      ext360.read(m_cTVideoIOYuvInputFile, *pcPicYuvOrg, cPicYuvTrueOrg, ipCSC);
+    }
+    else
+    {
+      m_cTVideoIOYuvInputFile.read( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, m_InputChromaFormatIDC, m_bClipInputVideoToRec709Range );
+    }
+#else
     m_cTVideoIOYuvInputFile.read( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, m_InputChromaFormatIDC, m_bClipInputVideoToRec709Range );
+#endif
 
     // increase number of received frames
     m_iFrameRcvd++;
@@ -1141,16 +1222,16 @@ Void TAppEncTop::encode()
     // temporally skip frames
     if( m_temporalSubsampleRatio > 1 )
     {
-      m_cTVideoIOYuvInputFile.skipFrames(m_temporalSubsampleRatio-1, m_iSourceWidth - m_aiPad[0], m_iSourceHeight - m_aiPad[1], m_InputChromaFormatIDC);
+      m_cTVideoIOYuvInputFile.skipFrames(m_temporalSubsampleRatio-1, m_inputFileWidth, m_inputFileHeight, m_InputChromaFormatIDC);
     }
   }
 
   m_cTEncTop.printSummary(m_isField);
 #endif
 
-#if NH_3D
+#if NH_MV
   // delete original YUV buffer
-  for (Int d = 0; d < 2; d++)
+  for (Int d = 0; d < m_numRepFormats; d++)
   {
     picYuvOrg[d]->destroy();
     delete picYuvOrg[d];
@@ -1168,8 +1249,6 @@ Void TAppEncTop::encode()
 #if !NH_MV
   // delete used buffers in encoder class
   m_cTEncTop.deletePicBuffer();
-#endif
-#if !NH_3D
   cPicYuvTrueOrg.destroy();
 #endif
 
@@ -1211,6 +1290,8 @@ Void TAppEncTop::xGetBuffer( TComPicYuv*& rpcPicYuvRec)
 
   // org. buffer
 #if NH_MV
+  Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layer];
+
   if ( m_cListPicYuvRec[layer]->size() == (UInt)m_iGOPSize )
   {
     rpcPicYuvRec = m_cListPicYuvRec[layer]->popFront();
@@ -1223,8 +1304,8 @@ Void TAppEncTop::xGetBuffer( TComPicYuv*& rpcPicYuvRec)
   else
   {
     rpcPicYuvRec = new TComPicYuv;
-#if NH_3D
-    rpcPicYuvRec->create( m_iSourceWidth, m_iSourceHeight, m_depthFlag[layer] > 0 ? CHROMA_400 : m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
+#if NH_MV
+    rpcPicYuvRec->create( m_iSourceWidths[ repFormatIdx ], m_iSourceHeights[ repFormatIdx ], m_chromaFormatIDCs[ repFormatIdx ], m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[repFormatIdx], true );
 #else
     rpcPicYuvRec->create( m_iSourceWidth, m_iSourceHeight, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
 #endif
@@ -1305,10 +1386,11 @@ Void TAppEncTop::xWriteOutput(std::ostream& bitstreamFile, Int iNumEncoded, cons
 #if NH_MV
       if (m_pchReconFileList[layerIdx])
       {
+        Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layerIdx];
 #if NH_3D
-        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRecTop, pcPicYuvRecBottom, ipCSC, m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom, m_depth420OutputFlag && m_depthFlag[layerIdx ] ? CHROMA_420 : NUM_CHROMA_FORMAT, m_isTopFieldFirst );
+        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRecTop, pcPicYuvRecBottom, ipCSC, m_confWinLefts[repFormatIdx], m_confWinRights[repFormatIdx], m_confWinTops[repFormatIdx], m_confWinBottoms[repFormatIdx], m_depth420OutputFlag && m_depthFlag[layerIdx ] ? CHROMA_420 : NUM_CHROMA_FORMAT, m_isTopFieldFirst );
 #else
-        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRecTop, pcPicYuvRecBottom, ipCSC, m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom, NUM_CHROMA_FORMAT, m_isTopFieldFirst );
+        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRecTop, pcPicYuvRecBottom, ipCSC, m_confWinLefts[repFormatIdx], m_confWinRights[repFormatIdx], m_confWinTops[repFormatIdx], m_confWinBottoms[repFormatIdx], NUM_CHROMA_FORMAT, m_isTopFieldFirst );
 #endif
       }
     }
@@ -1360,12 +1442,13 @@ Void TAppEncTop::xWriteOutput(std::ostream& bitstreamFile, Int iNumEncoded, cons
     {
       TComPicYuv*  pcPicYuvRec  = *(iterPicYuvRec++);
 #if NH_MV
+      Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layerIdx];
       if (m_pchReconFileList[layerIdx])
       {
 #if NH_3D
-        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRec, ipCSC, m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom, m_depth420OutputFlag && m_depthFlag[layerIdx ] ? CHROMA_420 : NUM_CHROMA_FORMAT  );
+        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRec, ipCSC, m_confWinLefts[repFormatIdx], m_confWinRights[repFormatIdx], m_confWinTops[repFormatIdx], m_confWinBottoms[repFormatIdx], m_depth420OutputFlag && m_depthFlag[layerIdx ] ? CHROMA_420 : NUM_CHROMA_FORMAT  );
 #else
-        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRec, ipCSC, m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom );
+        m_acTVideoIOYuvReconFileList[layerIdx]->write( pcPicYuvRec, ipCSC, m_confWinLefts[repFormatIdx], m_confWinRights[repFormatIdx], m_confWinTops[repFormatIdx], m_confWinBottoms[repFormatIdx] );
 #endif
 
       }    
@@ -1453,8 +1536,18 @@ Void TAppEncTop::printRateSummary()
 
 Void TAppEncTop::printChromaFormat()
 {
+  
+#if NH_MV    
+  std::cout << "Input ChromaFormatIDC             : ";
+  for (Int i = 0; i < m_numRepFormats; i++)
+  {
+    
+    
+    switch (m_InputChromaFormatIDC[i])
+#else
   std::cout << std::setw(43) << "Input ChromaFormatIDC = ";
   switch (m_InputChromaFormatIDC)
+#endif
   {
   case CHROMA_400:  std::cout << "  4:0:0"; break;
   case CHROMA_420:  std::cout << "  4:2:0"; break;
@@ -1464,13 +1557,19 @@ Void TAppEncTop::printChromaFormat()
     std::cerr << "Invalid";
     exit(1);
   }
+#if NH_MV
+  std::cout << " ";
+}
+#endif
+
   std::cout << std::endl;
 
 #if NH_MV
-  for (Int i = 0; i < m_numberOfLayers; i++)
+  std::cout << "Output (internal) ChromaFormatIDC : ";
+  for (Int i = 0; i < m_numRepFormats; i++)
   {
-    std::cout << "Layer " << i << std::setw( 43 - (i > 9 ? 6 : 7) ) << "Internal ChromaFormatIDC = ";
-    switch (m_acTEncTopList[i]->getChromaFormatIdc())
+    
+    switch ( m_chromaFormatIDCs[i] )
 #else
     std::cout << std::setw(43) << "Output (internal) ChromaFormatIDC = ";
     switch (m_cTEncTop.getChromaFormatIdc())
@@ -1485,28 +1584,30 @@ Void TAppEncTop::printChromaFormat()
       exit(1);
     }
 #if NH_MV
-    std::cout << std::endl;
+    std::cout << " ";
   }
 #endif
   std::cout << "\n" << std::endl;
 }
 
-#if NH_3D_DLT
+#if NH_3D
 Void TAppEncTop::xAnalyzeInputBaseDepth(UInt layer, UInt uiNumFrames, TComVPS* vps, TComDLT* dlt)
 {
+  Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[layer];
+
   TComPicYuv*       pcDepthPicYuvOrg = new TComPicYuv;
   TComPicYuv*       pcDepthPicYuvTrueOrg = new TComPicYuv;
   // allocate original YUV buffer
-  pcDepthPicYuvOrg->create( m_iSourceWidth, m_iSourceHeight, CHROMA_420, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, false );
-  pcDepthPicYuvTrueOrg->create( m_iSourceWidth, m_iSourceHeight, CHROMA_420, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, false );
+  pcDepthPicYuvOrg->create( m_iSourceWidths[ repFormatIdx ], m_iSourceHeights[ repFormatIdx ], CHROMA_420, m_uiMaxCUWidth, m_uiMaxCUHeight    , m_uiMaxTotalCUDepth[repFormatIdx], false );
+  pcDepthPicYuvTrueOrg->create( m_iSourceWidths[ repFormatIdx ], m_iSourceHeights[ repFormatIdx ], CHROMA_420, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[repFormatIdx], false );
   
   TVideoIOYuv* depthVideoFile = new TVideoIOYuv;
   
-  UInt uiMaxDepthValue = ((1 << m_inputBitDepth[CHANNEL_TYPE_LUMA])-1);
+  UInt uiMaxDepthValue = ((1 << m_inputBitDepths[repFormatIdx][CHANNEL_TYPE_LUMA])-1);
   
   std::vector<Bool> abValidDepths(256, false);
   
-  depthVideoFile->open( m_pchInputFileList[layer], false, m_inputBitDepth, m_MSBExtendedBitDepth, m_internalBitDepth );
+  depthVideoFile->open( m_pchInputFileList[layer], false, &m_inputBitDepths[repFormatIdx][0], &m_MSBExtendedBitDepths[repFormatIdx][0], &m_internalBitDepths[repFormatIdx][0] );
   
   Int iHeight   = pcDepthPicYuvOrg->getHeight(COMPONENT_Y);
   Int iWidth    = pcDepthPicYuvOrg->getWidth(COMPONENT_Y);
@@ -1514,9 +1615,10 @@ Void TAppEncTop::xAnalyzeInputBaseDepth(UInt layer, UInt uiNumFrames, TComVPS* v
   
   Pel* pInDM    = pcDepthPicYuvOrg->getAddr(COMPONENT_Y);
   
+  
   for(Int uiFrame=0; uiFrame < uiNumFrames; uiFrame++ )
   {
-    depthVideoFile->read( pcDepthPicYuvOrg, pcDepthPicYuvTrueOrg, IPCOLOURSPACE_UNCHANGED, m_aiPad, m_InputChromaFormatIDC, m_bClipInputVideoToRec709Range );
+    depthVideoFile->read( pcDepthPicYuvOrg, pcDepthPicYuvTrueOrg, IPCOLOURSPACE_UNCHANGED, &m_aiPads[repFormatIdx][0], m_InputChromaFormatIDC[repFormatIdx], m_bClipInputVideoToRec709Range );
     
     // check all pixel values
     for (Int i=0; i<iHeight; i++)
@@ -1550,7 +1652,7 @@ Void TAppEncTop::xAnalyzeInputBaseDepth(UInt layer, UInt uiNumFrames, TComVPS* v
     }
   }
   
-  if( uiNumFrames == 0 || gCeilLog2(iNumDepthValues) == m_inputBitDepth[CHANNEL_TYPE_LUMA] )
+  if( uiNumFrames == 0 || gCeilLog2(iNumDepthValues) == m_inputBitDepths[repFormatIdx][CHANNEL_TYPE_LUMA] )
   {
     dlt->setUseDLTFlag(layer, false);
   }
@@ -1652,7 +1754,7 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
     Int curSubLayersMaxMinus1 = 0; 
     for( Int i = 0; i < getGOPSize(); i++ ) 
     {
-      GOPEntry geCur =  m_GOPListMvc[curLayerIdInVps][i];
+      GOPEntry geCur =  xGetGopEntries(curLayerIdInVps)[i];
       curSubLayersMaxMinus1 = std::max( curSubLayersMaxMinus1, geCur.m_temporalId ); 
     }  
 
@@ -1678,8 +1780,8 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
 #endif
           for( Int i = 0; i < ( getGOPSize() + 1); i++ ) 
           {        
-            GOPEntry geCur =  m_GOPListMvc[curLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
-            GOPEntry geRef =  m_GOPListMvc[refLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
+            GOPEntry geCur =  xGetGopEntries(curLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
+            GOPEntry geRef =  xGetGopEntries(refLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
             for (Int j = 0; j < geCur.m_numActiveRefLayerPics; j++)
             {
 #if NH_3D
@@ -1704,8 +1806,8 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
             {
               for( Int i = 0; i < ( getGOPSize() + 1); i++ ) 
               {        
-                GOPEntry geCur =  m_GOPListMvc[curLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
-                GOPEntry geRef =  m_GOPListMvc[refLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
+                GOPEntry geCur =  xGetGopEntries(curLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
+                GOPEntry geRef =  xGetGopEntries(refLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
                 if ( geCur.m_interCompPredFlag )
                 {
                   Bool refLayerZero   = ( i == getGOPSize() ) && ( refLayerIdInVps == 0 );
@@ -1718,8 +1820,8 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
           {             
             for( Int i = 0; i < ( getGOPSize() + 1); i++ ) 
             {        
-              GOPEntry geCur =  m_GOPListMvc[curLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
-              GOPEntry geRef =  m_GOPListMvc[refLayerIdInVps][( i < getGOPSize()  ? i : MAX_GOP )];
+              GOPEntry geCur =  xGetGopEntries(curLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
+              GOPEntry geRef =  xGetGopEntries(refLayerIdInVps)[( i < getGOPSize()  ? i : MAX_GOP )];
 
               if ( geCur.m_interCompPredFlag )
               {
@@ -1760,7 +1862,7 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
   {
     for( Int i = 0; i < ( getGOPSize() + 1) && maxOneActiveRefLayerFlag; i++ ) 
     {        
-      GOPEntry ge =  m_GOPListMvc[layerIdInVps][ ( i < getGOPSize()  ? i : MAX_GOP ) ]; 
+      GOPEntry ge =  xGetGopEntries(layerIdInVps)[ ( i < getGOPSize()  ? i : MAX_GOP ) ]; 
       maxOneActiveRefLayerFlag =  maxOneActiveRefLayerFlag && (ge.m_numActiveRefLayerPics <= 1); 
     }            
   }
@@ -1783,7 +1885,7 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
     Int layerIdInNuh = vps.getLayerIdInNuh( layerIdInVps ); 
     for( Int i = 0; i < ( getGOPSize() + 1) && allRefLayersActiveFlag; i++ ) 
     {        
-      GOPEntry ge =  m_GOPListMvc[layerIdInVps][ ( i < getGOPSize()  ? i : MAX_GOP ) ]; 
+      GOPEntry ge =  xGetGopEntries(layerIdInVps)[ ( i < getGOPSize()  ? i : MAX_GOP ) ]; 
       Int tId = ge.m_temporalId;  // Should be equal for all layers. 
       
       // check if all reference layers when allRefLayerActiveFlag is equal to 1 are reference layer pictures specified in the gop entry
@@ -1837,22 +1939,6 @@ Void TAppEncTop::xSetDependencies( TComVPS& vps )
 }; 
 
 
-GOPEntry* TAppEncTop::xGetGopEntry( Int layerIdInVps, Int poc )
-{
-  GOPEntry* geFound = NULL; 
-  for( Int i = 0; i < ( getGOPSize() + 1) && geFound == NULL ; i++ ) 
-  {
-    GOPEntry* ge = &(m_GOPListMvc[layerIdInVps][ ( i < getGOPSize()  ? i : MAX_GOP ) ]);
-    if ( ge->m_POC == poc )
-    {
-      geFound = ge;       
-    }
-  }
-  assert( geFound != NULL ); 
-  return geFound; 
-}
-
-
 Void TAppEncTop::xSetTimingInfo( TComVPS& vps )
 {
   vps.getTimingInfo()->setTimingInfoPresentFlag( false );
@@ -1904,6 +1990,10 @@ Int TAppEncTop::xGetMax( std::vector<Int>& vec )
 Void TAppEncTop::xSetProfileTierLevel( TComVPS& vps )
 { 
 
+  xDeriveProfAndConstrFlags( vps );  
+  xCheckProfiles           ( vps );
+  xPrintProfiles           (  );
+  
   // SET PTL
   assert( m_profiles.size() == m_level.size() && m_profiles.size() == m_levelTier.size() ); 
   vps.setVpsNumProfileTierLevelMinus1( (Int) m_profiles.size() - 1 );
@@ -1911,20 +2001,42 @@ Void TAppEncTop::xSetProfileTierLevel( TComVPS& vps )
   {
     if ( ptlIdx > 1 )
     {
-      Bool vpsProfilePresentFlag = ( m_profiles[ptlIdx] != m_profiles[ptlIdx - 1] )
-        || ( m_inblFlag[ptlIdx ] != m_inblFlag[ptlIdx - 1] ); 
+      Bool vpsProfilePresentFlag = 
+           ( m_profiles                [ptlIdx ] != m_profiles                [ptlIdx - 1] )
+        || ( m_progressiveSourceFlags  [ptlIdx ] != m_progressiveSourceFlags  [ptlIdx - 1] )
+        || ( m_interlacedSourceFlags   [ptlIdx ] != m_interlacedSourceFlags   [ptlIdx - 1] )
+        || ( m_nonPackedConstraintFlags[ptlIdx ] != m_nonPackedConstraintFlags[ptlIdx - 1] )
+        || ( m_frameOnlyConstraintFlags[ptlIdx ] != m_frameOnlyConstraintFlags[ptlIdx - 1] )
+        || ( m_inblFlag                [ptlIdx ] != m_inblFlag                [ptlIdx - 1] );
+
+      
+      if ( m_profiles[ ptlIdx ] >= 4 && m_profiles[ ptlIdx ] <= 7 )
+      {
+
+        vpsProfilePresentFlag = vpsProfilePresentFlag
+          || ( m_profiles                [ptlIdx ] != m_profiles                [ptlIdx - 1] )
+          || ( m_progressiveSourceFlags  [ptlIdx ] != m_progressiveSourceFlags  [ptlIdx - 1] )
+          || ( m_interlacedSourceFlags   [ptlIdx ] != m_interlacedSourceFlags   [ptlIdx - 1] )
+          || ( m_nonPackedConstraintFlags[ptlIdx ] != m_nonPackedConstraintFlags[ptlIdx - 1] )
+          || ( m_frameOnlyConstraintFlags[ptlIdx ] != m_frameOnlyConstraintFlags[ptlIdx - 1] )
+          || ( m_inblFlag                [ptlIdx ] != m_inblFlag                [ptlIdx - 1] );
+
+      }
+
+      
       vps.setVpsProfilePresentFlag( ptlIdx, vpsProfilePresentFlag ); 
     }
 
     xSetProfileTierLevel( vps, ptlIdx, -1, m_profiles[ptlIdx], m_level[ptlIdx], 
-      m_levelTier[ ptlIdx ], m_progressiveSourceFlag, m_interlacedSourceFlag,
-      m_nonPackedConstraintFlag, m_frameOnlyConstraintFlag,  m_inblFlag[ptlIdx] );     
-  }  
+      m_levelTier[ ptlIdx ], m_progressiveSourceFlags[ptlIdx], m_interlacedSourceFlags[ptlIdx],
+      m_nonPackedConstraintFlags[ptlIdx], m_frameOnlyConstraintFlags[ptlIdx],  m_inblFlag[ptlIdx] );     
+  }
 }
 
-Void TAppEncTop::xSetProfileTierLevel(TComVPS& vps, Int profileTierLevelIdx, Int subLayer, Profile::Name profile, Level::Name level, Level::Tier tier, Bool progressiveSourceFlag, Bool interlacedSourceFlag, Bool nonPackedConstraintFlag, Bool frameOnlyConstraintFlag, Bool inbldFlag)
+Void TAppEncTop::xSetProfileTierLevel(TComVPS& vps, Int ptlIdx, Int subLayer, Profile::Name profile, Level::Name level, Level::Tier tier, Bool progressiveSourceFlag, Bool interlacedSourceFlag, Bool nonPackedConstraintFlag, Bool frameOnlyConstraintFlag, Bool inbldFlag)
 {
-  TComPTL* ptlStruct = vps.getPTL( profileTierLevelIdx );    
+  
+  TComPTL* ptlStruct = vps.getPTL( ptlIdx );    
   assert( ptlStruct != NULL ); 
 
   ProfileTierLevel* ptl; 
@@ -1939,74 +2051,80 @@ Void TAppEncTop::xSetProfileTierLevel(TComVPS& vps, Int profileTierLevelIdx, Int
 
   assert( ptl != NULL );
 
-  ptl->setProfileIdc( profile );
-  ptl->setTierFlag  ( tier    );
-  ptl->setLevelIdc  ( level   );
-  ptl->setProfileCompatibilityFlag( profile, true );
-  ptl->setInbldFlag( inbldFlag );
+  ptl->setProfileIdc              ( m_profiles [ ptlIdx ] );
+  ptl->setTierFlag                ( m_levelTier[ ptlIdx ] );
+  ptl->setLevelIdc                ( m_level    [ ptlIdx ] );
+  ptl->setProfileCompatibilityFlag( m_profiles [ ptlIdx ], true );
+  ptl->setInbldFlag               ( m_inblFlag [ ptlIdx ] );
 
-  switch ( profile )
-  {
-  case Profile::MAIN:
-    break; 
-  case Profile::MULTIVIEWMAIN:
-#if NH_3D
-  case Profile::MAIN3D:
-#endif
-    ptl->setMax12bitConstraintFlag      ( true  ); 
-    ptl->setMax12bitConstraintFlag      ( true  );
-    ptl->setMax10bitConstraintFlag      ( true  );
-    ptl->setMax8bitConstraintFlag       ( true  );
-    ptl->setMax422chromaConstraintFlag  ( true  );
-    ptl->setMax420chromaConstraintFlag  ( true  );
-    ptl->setMaxMonochromeConstraintFlag ( false );
-    ptl->setIntraConstraintFlag         ( false ); 
-    ptl->setOnePictureOnlyConstraintFlag( false );
-    ptl->setLowerBitRateConstraintFlag  ( true  );        
-    break; 
-  default:
-    assert( 0 ); // other profiles currently not supported
-    break; 
-  }
+  Int        bitDepth = m_bitDepthConstraints[ptlIdx];
+  ChromaFormat chroma = m_chromaFormatConstraints[ptlIdx];
+
+  ptl->setMax12bitConstraintFlag      (  bitDepth <= 12  );   
+  ptl->setMax10bitConstraintFlag      (  bitDepth <= 10 );
+  ptl->setMax8bitConstraintFlag       (  bitDepth <= 8 );
+  ptl->setMax422chromaConstraintFlag  ( chroma == CHROMA_400 || chroma == CHROMA_420 || chroma == CHROMA_422    );
+  ptl->setMax420chromaConstraintFlag  ( chroma == CHROMA_400 || chroma == CHROMA_420                            );                         ;
+  ptl->setMaxMonochromeConstraintFlag ( chroma == CHROMA_400                       );
+  ptl->setIntraConstraintFlag         ( m_intraConstraintFlags[ ptlIdx ]           ); 
+  ptl->setOnePictureOnlyConstraintFlag( m_onePictureOnlyConstraintFlags[ ptlIdx ]  );
+  ptl->setLowerBitRateConstraintFlag  ( m_lowerBitRateConstraintFlags[ ptlIdx ]    );    
 }
 
 Void TAppEncTop::xSetRepFormat( TComVPS& vps )
 {
-
-  Bool anyDepth = false; 
-#if NH_3D
-  for ( Int i = 0; i < m_numberOfLayers; i++ )
-  {
-    vps.setVpsRepFormatIdx( i, m_depthFlag[ i ] ? 1 : 0 );
-    anyDepth = anyDepth || m_depthFlag[ i ];
-  }
-#endif
-
-  vps.setRepFormatIdxPresentFlag( anyDepth ); 
-  vps.setVpsNumRepFormatsMinus1 ( anyDepth ? 1 : 0     ); 
+  vps.setVpsNumRepFormatsMinus1 ( m_numRepFormats - 1 ); 
 
 
   std::vector<TComRepFormat> repFormat;
   repFormat.resize( vps.getVpsNumRepFormatsMinus1() + 1 ); 
   for ( Int j = 0; j <= vps.getVpsNumRepFormatsMinus1(); j++ )
   {           
-    repFormat[j].setBitDepthVpsChromaMinus8   ( m_internalBitDepth[CHANNEL_TYPE_LUMA  ] - 8 ); 
-    repFormat[j].setBitDepthVpsLumaMinus8     ( m_internalBitDepth[CHANNEL_TYPE_CHROMA] - 8 );
-    repFormat[j].setChromaFormatVpsIdc        ( j == 1 ? CHROMA_400 :  CHROMA_420 );
-    repFormat[j].setPicHeightVpsInLumaSamples ( m_iSourceHeight );
-    repFormat[j].setPicWidthVpsInLumaSamples  ( m_iSourceWidth  );    
+    repFormat[j].setBitDepthVpsChromaMinus8   ( m_internalBitDepths[j][CHANNEL_TYPE_LUMA  ] - 8 ); 
+    repFormat[j].setBitDepthVpsLumaMinus8     ( m_internalBitDepths[j][CHANNEL_TYPE_CHROMA] - 8 );
+    repFormat[j].setChromaFormatVpsIdc        ( m_chromaFormatIDCs[j] );
+    repFormat[j].setPicHeightVpsInLumaSamples ( m_iSourceHeights[j] );
+    repFormat[j].setPicWidthVpsInLumaSamples  ( m_iSourceWidths [j] );    
     repFormat[j].setChromaAndBitDepthVpsPresentFlag( true );    
     // ToDo not supported yet. 
     //repFormat->setSeparateColourPlaneVpsFlag( );
 
     repFormat[j].setConformanceWindowVpsFlag( true );
-    repFormat[j].setConfWinVpsLeftOffset    ( m_confWinLeft   / TComSPS::getWinUnitX( repFormat[j].getChromaFormatVpsIdc() ) );
-    repFormat[j].setConfWinVpsRightOffset   ( m_confWinRight  / TComSPS::getWinUnitX( repFormat[j].getChromaFormatVpsIdc() )  );
-    repFormat[j].setConfWinVpsTopOffset     ( m_confWinTop    / TComSPS::getWinUnitY( repFormat[j].getChromaFormatVpsIdc() )  );
-    repFormat[j].setConfWinVpsBottomOffset  ( m_confWinBottom / TComSPS::getWinUnitY( repFormat[j].getChromaFormatVpsIdc() ) ); 
+    repFormat[j].setConfWinVpsLeftOffset    ( m_confWinLefts  [j] / TComSPS::getWinUnitX( repFormat[j].getChromaFormatVpsIdc() ) );
+    repFormat[j].setConfWinVpsRightOffset   ( m_confWinRights [j] / TComSPS::getWinUnitX( repFormat[j].getChromaFormatVpsIdc() ) );
+    repFormat[j].setConfWinVpsTopOffset     ( m_confWinTops   [j] / TComSPS::getWinUnitY( repFormat[j].getChromaFormatVpsIdc() ) );
+    repFormat[j].setConfWinVpsBottomOffset  ( m_confWinBottoms[j] / TComSPS::getWinUnitY( repFormat[j].getChromaFormatVpsIdc() ) ); 
   }
 
   vps.setRepFormat( repFormat );
+
+
+  if ( vps.getVpsNumRepFormatsMinus1() > 0 )
+  {
+    Bool repFormatIdxPresentFlag = false;
+    for( Int i = vps.getVpsBaseLayerInternalFlag() ? 1 : 0; i <= vps.getMaxLayersMinus1(); i++ )
+    {
+      repFormatIdxPresentFlag = repFormatIdxPresentFlag ||  ( m_layerIdxInVpsToRepFormatIdx[i]  != vps.inferVpsRepFormatIdx( i ) );
+    }
+    vps.setRepFormatIdxPresentFlag( repFormatIdxPresentFlag ); 
+  }
+
+  for( Int i =  0; i <=  vps.getMaxLayersMinus1(); i++ )
+  {
+    // When base_layer_internal_flag is equal to 1, the first repFormatIdx cannot be signaled but is inferred.
+    if( !vps.getRepFormatIdxPresentFlag() || ( vps.getVpsBaseLayerInternalFlag() && i == 0 )   ) 
+    {
+      vps.setVpsRepFormatIdx( i, vps.inferVpsRepFormatIdx( i ) );
+      AOF( vps.getVpsRepFormatIdx( i ) == m_layerIdxInVpsToRepFormatIdx[i] ); 
+    }
+    else
+    {
+      vps.setVpsRepFormatIdx( i, m_layerIdxInVpsToRepFormatIdx[i] );          
+    }
+  }
+
+
+  xConfirmRepFormat( vps );
 
 }
 
@@ -2430,9 +2548,10 @@ Bool TAppEncTop::xLayerIdInTargetEncLayerIdList(Int nuhLayerId)
 #endif
 
 
-#if NH_3D_DLT
+#if NH_3D
 Void TAppEncTop::xDeriveDltArray( TComVPS& vps, TComDLT* dlt )
 {
+  std::cout << "Analyzing input depth for DLT ";
   Int  iNumDepthViews  = 0;
   Bool bDltPresentFlag = false;
 
@@ -2448,6 +2567,7 @@ Void TAppEncTop::xDeriveDltArray( TComVPS& vps, TComDLT* dlt )
     dlt->setUseDLTFlag( layer , isDepth && m_useDLT );
     if( dlt->getUseDLTFlag( layer ) )
     {
+      std::cout << ".";
       xAnalyzeInputBaseDepth(layer, max(m_iIntraPeriod[layer], 24), &vps, dlt);
       bDltPresentFlag = bDltPresentFlag || dlt->getUseDLTFlag(layer);
       dlt->setInterViewDltPredEnableFlag(layer, (dlt->getUseDLTFlag(layer) && (layer>1)));
@@ -2522,18 +2642,23 @@ Void TAppEncTop::xDeriveDltArray( TComVPS& vps, TComDLT* dlt )
       }
       
       // bit map branch
-      uiNumBitsBitMap = 1 << m_inputBitDepth[CHANNEL_TYPE_LUMA];
+      Int repFormatIdx = m_layerIdxInVpsToRepFormatIdx[ layer ];
+      uiNumBitsBitMap = 1 << m_inputBitDepths[repFormatIdx][CHANNEL_TYPE_LUMA];
       
       // determine bDltBitMapFlag
       bDltBitMapRepFlag = (uiNumBitsBitMap > uiNumBitsNonBitMap) ? false : true;
       
       dlt->setUseBitmapRep(layer, bDltBitMapRepFlag);
+
+      AOF( m_inputBitDepths[repFormatIdx][CHANNEL_TYPE_LUMA] == m_inputBitDepths[0][CHANNEL_TYPE_LUMA] )
     }
+    
   }
 
   dlt->setDltPresentFlag( bDltPresentFlag );
   dlt->setNumDepthViews ( iNumDepthViews  );
-  dlt->setDepthViewBitDepth( m_inputBitDepth[CHANNEL_TYPE_LUMA] );
+  dlt->setDepthViewBitDepth( m_inputBitDepths[CHANNEL_TYPE_LUMA][0] );
+  std::cout << " done." << std::endl; 
 }
 #endif
 //! \}

@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -158,10 +158,8 @@ private:
   Bool                  m_isDepth;
   Int**                 m_aaiCodedScale;
   Int**                 m_aaiCodedOffset;
-#if NH_3D_QTLPC
+#if NH_3D
   Bool                  m_bReduceBitsQTL;
-#endif
-#if NH_3D_NBDV
   UInt                   m_uiRapRefIdx;
   RefPicList             m_eRapRefList;
   Int                    m_iNumDdvCandPics;
@@ -173,7 +171,16 @@ public:
   TComPic();
   virtual ~TComPic();
 
+#if REDUCED_ENCODER_MEMORY
+  Void          create( const TComSPS &sps, const TComPPS &pps, const Bool bCreateEncoderSourcePicYuv, const Bool bCreateForImmediateReconstruction );
+  Void          prepareForEncoderSourcePicYuv();
+  Void          prepareForReconstruction();
+  Void          releaseReconstructionIntermediateData();
+  Void          releaseAllReconstructionData();
+  Void          releaseEncoderSourceImageData();
+#else
   Void          create( const TComSPS &sps, const TComPPS &pps, const Bool bIsVirtual /*= false*/ );
+#endif
 
   virtual Void  destroy();
 
@@ -244,7 +251,7 @@ public:
    Void              setTopField(Bool b)                  {m_isTop = b;}
    Bool              isTopField()                         {return m_isTop;}
    Void              setField(Bool b)                     {m_isField = b;}
-   Bool              isField()                            {return m_isField;}
+   Bool              isField() const                      {return m_isField;}
 
 #if NH_MV
    Void          setLayerId            ( Int layerId )    { m_layerId      = layerId; }
@@ -324,14 +331,10 @@ public:
 
    Void          compressMotion(Int scale); 
    Void          printMotion( );
-#if NH_3D_ARP
+#if NH_3D
    Void          getCUAddrAndPartIdx( Int iX, Int iY, Int& riCuAddr, Int& riAbsZorderIdx );
-#endif
-#if NH_3D_QTLPC
    Bool          getReduceBitsFlag ()                     { return m_bReduceBitsQTL;     }
    Void          setReduceBitsFlag ( Bool bFlag )         { m_bReduceBitsQTL = bFlag;    }
-#endif
-#if NH_3D_NBDV
   Int            getNumDdvCandPics()                      { return m_iNumDdvCandPics;    }
   Int            getDisCandRefPictures(Int iColPOC);        
   Void           setRapRefIdx(UInt uiRapRefIdx)           { m_uiRapRefIdx = uiRapRefIdx; }

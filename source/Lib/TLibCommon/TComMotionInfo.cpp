@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -39,7 +39,7 @@
 #include "TComMotionInfo.h"
 #include "assert.h"
 #include <stdlib.h>
-#if NH_3D_SPIVMP
+#if NH_3D
 #include "TComDataCU.h"
 #include "TComPic.h"
 #endif
@@ -329,7 +329,7 @@ Void TComCUMvField::setAllMvField( TComMvField const & mvField, PartSize eCUMode
   setAllRefIdx( mvField.getRefIdx(), eCUMode, iPartAddr, uiDepth, iPartIdx );
 }
 
-#if NH_3D_SPIVMP
+#if NH_3D
 Void TComCUMvField::setMvFieldSP( TComDataCU* pcCU, UInt uiAbsPartIdx, TComMvField cMvField, Int iWidth, Int iHeight  )
 {
   uiAbsPartIdx += pcCU->getZorderIdxInCtu();
@@ -357,6 +357,31 @@ Void TComCUMvField::setMvFieldSP( TComDataCU* pcCU, UInt uiAbsPartIdx, TComMvFie
  * \param pePredMode Pointer to prediction modes
  * \param scale      Factor by which to subsample motion information
  */
+#if REDUCED_ENCODER_MEMORY
+Void TComCUMvField::compress(SChar *pePredMode, const SChar* pePredModeSource, const Int scale, const TComCUMvField &source)
+{
+  const Int numSubpartsWithIdenticalMotion = scale * scale;
+  assert( numSubpartsWithIdenticalMotion > 0 && numSubpartsWithIdenticalMotion <= m_uiNumPartition);
+  assert(source.m_uiNumPartition == m_uiNumPartition);
+
+  for ( Int partIdx = 0; partIdx < m_uiNumPartition; partIdx += numSubpartsWithIdenticalMotion )
+  {
+    TComMv cMv(0,0);
+    Int iRefIdx = 0;
+
+    cMv = source.m_pcMv[ partIdx ];
+    PredMode predMode = static_cast<PredMode>( pePredModeSource[ partIdx ] );
+    iRefIdx = source.m_piRefIdx[ partIdx ];
+    for ( Int i = 0; i < numSubpartsWithIdenticalMotion; i++ )
+    {
+      m_pcMv[ partIdx + i ] = cMv;
+      pePredMode[ partIdx + i ] = predMode;
+      m_piRefIdx[ partIdx + i ] = iRefIdx;
+    }
+  }
+}
+#else
+
 Void TComCUMvField::compress(SChar* pePredMode, Int scale)
 {
   Int N = scale * scale;
@@ -378,6 +403,7 @@ Void TComCUMvField::compress(SChar* pePredMode, Int scale)
     }
   }
 }
+#endif
 
 #if NH_MV
 Void TComCUMvField::print(SChar* pePredMode)
@@ -404,7 +430,7 @@ Void TComCUMvField::print(SChar* pePredMode)
   }
 }
 
-#if NH_3D_MLC
+#if NH_3D
 Void TComMotionCand::print( Int i )
 {
   if (i == 0  )

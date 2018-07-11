@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -51,7 +51,7 @@ TDecCu::TDecCu()
   m_ppcYuvResi = NULL;
   m_ppcYuvReco = NULL;
   m_ppcCU      = NULL;
-#if NH_3D_DBBP
+#if NH_3D
   m_ppcYuvRecoDBBP = NULL;
 #endif
 }
@@ -60,11 +60,18 @@ TDecCu::~TDecCu()
 {
 }
 
+#if MCTS_ENC_CHECK
+Void TDecCu::init( TDecEntropy* pcEntropyDecoder, TComTrQuant* pcTrQuant, TComPrediction* pcPrediction, TDecConformanceCheck* pConformanceCheck)
+#else
 Void TDecCu::init( TDecEntropy* pcEntropyDecoder, TComTrQuant* pcTrQuant, TComPrediction* pcPrediction)
+#endif
 {
   m_pcEntropyDecoder  = pcEntropyDecoder;
   m_pcTrQuant         = pcTrQuant;
   m_pcPrediction      = pcPrediction;
+#if MCTS_ENC_CHECK
+  m_pConformanceCheck = pConformanceCheck;
+#endif
 }
 
 /**
@@ -80,7 +87,7 @@ Void TDecCu::create( UInt uiMaxDepth, UInt uiMaxWidth, UInt uiMaxHeight, ChromaF
   m_ppcYuvResi = new TComYuv*[m_uiMaxDepth-1];
   m_ppcYuvReco = new TComYuv*[m_uiMaxDepth-1];
   m_ppcCU      = new TComDataCU*[m_uiMaxDepth-1];
-#if NH_3D_DBBP
+#if NH_3D
   m_ppcYuvRecoDBBP = new TComYuv*[m_uiMaxDepth-1];
 #endif
 
@@ -101,7 +108,7 @@ Void TDecCu::create( UInt uiMaxDepth, UInt uiMaxWidth, UInt uiMaxHeight, ChromaF
     m_ppcYuvResi[ui] = new TComYuv;    m_ppcYuvResi[ui]->create( uiWidth, uiHeight, chromaFormatIDC );
     m_ppcYuvReco[ui] = new TComYuv;    m_ppcYuvReco[ui]->create( uiWidth, uiHeight, chromaFormatIDC );
     m_ppcCU     [ui] = new TComDataCU; m_ppcCU     [ui]->create( chromaFormatIDC, uiNumPartitions, uiWidth, uiHeight, true, uiMaxWidth >> (m_uiMaxDepth - 1) );
-#if NH_3D_DBBP
+#if NH_3D
     m_ppcYuvRecoDBBP[ui] = new TComYuv;    m_ppcYuvRecoDBBP[ui]->create( uiWidth, uiHeight, chromaFormatIDC );
 #endif
 }
@@ -125,7 +132,7 @@ Void TDecCu::destroy()
     m_ppcYuvResi[ui]->destroy(); delete m_ppcYuvResi[ui]; m_ppcYuvResi[ui] = NULL;
     m_ppcYuvReco[ui]->destroy(); delete m_ppcYuvReco[ui]; m_ppcYuvReco[ui] = NULL;
     m_ppcCU     [ui]->destroy(); delete m_ppcCU     [ui]; m_ppcCU     [ui] = NULL;
-#if NH_3D_DBBP
+#if NH_3D
     m_ppcYuvRecoDBBP[ui]->destroy(); delete m_ppcYuvRecoDBBP[ui]; m_ppcYuvRecoDBBP[ui] = NULL;
 #endif
   }
@@ -133,7 +140,7 @@ Void TDecCu::destroy()
   delete [] m_ppcYuvResi; m_ppcYuvResi = NULL;
   delete [] m_ppcYuvReco; m_ppcYuvReco = NULL;
   delete [] m_ppcCU     ; m_ppcCU      = NULL;
-#if NH_3D_DBBP
+#if NH_3D
   delete [] m_ppcYuvRecoDBBP; m_ppcYuvRecoDBBP = NULL;
 #endif
 }
@@ -169,7 +176,7 @@ Void TDecCu::decodeCtu( TComDataCU* pCtu, Bool& isLastCtuOfSliceSegment )
  */
 Void TDecCu::decompressCtu( TComDataCU* pCtu )
 {
-#if !NH_3D_IV_MERGE
+#if !NH_3D
   xDecompressCU( pCtu, 0,  0 );
 #endif
 }
@@ -289,45 +296,15 @@ Void TDecCu::xDecodeCU( TComDataCU*const pcCU, const UInt uiAbsPartIdx, const UI
     setdQPFlag(true);
     pcCU->setQPSubParts( pcCU->getRefQP(uiAbsPartIdx), uiAbsPartIdx, uiDepth ); // set QP to default QP
   }
-#if NH_3D_NBDV 
+#if NH_3D
   DisInfo DvInfo; 
   DvInfo.m_acNBDV.setZero();
   DvInfo.m_aVIdxCan = 0;
-#if NH_3D_NBDV_REF  
   DvInfo.m_acDoNBDV.setZero();
-#endif
- 
-if(!pcCU->getSlice()->isIntra())
+
+  if(!pcCU->getSlice()->isIntra())
   {
-#if NH_3D_ARP && NH_3D_IV_MERGE && NH_3D_VSP
     if( pcCU->getSlice()->getIvResPredFlag() || pcCU->getSlice()->getIvMvPredFlag() || pcCU->getSlice()->getViewSynthesisPredFlag() )
-#else 
-#if NH_3D_IV_MERGE && NH_3D_VSP
-    if( pcCU->getSlice()->getIvMvPredFlag() || pcCU->getSlice()->getViewSynthesisPredFlag() )
-#else
-#if NH_3D_ARP && NH_3D_VSP
-    if( pcCU->getSlice()->getIvResPredFlag() || pcCU->getSlice()->getViewSynthesisPredFlag() )
-#else
-#if NH_3D_VSP
-    if( pcCU->getSlice()->getViewSynthesisPredFlag() )
-#else
-#if H_3D_ARP
-    if( pcCU->getSlice()->getIvResPredFlag( ) )
-#else
-#if H_3D_IV_MERGE
-    if( pcCU->getSlice()->getVPS()->getIvMvPredFlag(pcCU->getSlice()->getLayerId()) )
-#else
-#if NH_3D_DBBP
-    if( pcCU->getSlice()->getDepthBasedBlkPartFlag() )
-#else
-    if (0)
-#endif
-#endif
-#endif
-#endif
-#endif
-#endif
-#endif
     {
       m_ppcCU[uiDepth]->copyInterPredInfoFrom(pcCU, uiAbsPartIdx, REF_PIC_LIST_0, true);
       m_ppcCU[uiDepth]->copyDVInfoFrom(pcCU, uiAbsPartIdx);
@@ -337,27 +314,21 @@ if(!pcCU->getSlice()->isIntra())
       m_ppcCU[uiDepth]->setWidth (0, pcCU->getSlice()->getSPS()->getMaxCUWidth () / (1 << uiDepth));
       m_ppcCU[uiDepth]->setHeight(0, pcCU->getSlice()->getSPS()->getMaxCUHeight() / (1 << uiDepth));
       m_ppcCU[uiDepth]->setPartSizeSubParts(SIZE_2Nx2N, 0, uiDepth);     
-#if NH_3D_IV_MERGE
       if( pcCU->getSlice()->getIsDepth())
       {
         m_ppcCU[uiDepth]->getDispforDepth(0, 0, &DvInfo);
       }
       else
       {
-#endif
-#if NH_3D_NBDV_REF
-      if( pcCU->getSlice()->getDepthBasedBlkPartFlag() )  //Notes from QC: please check the condition for DoNBDV. Remove this comment once it is done.
-      {
-        m_ppcCU[uiDepth]->getDisMvpCandNBDV(&DvInfo, true);
+        if( pcCU->getSlice()->getDepthBasedBlkPartFlag() )  //Notes from QC: please check the condition for DoNBDV. Remove this comment once it is done.
+        {
+          m_ppcCU[uiDepth]->getDisMvpCandNBDV(&DvInfo, true);
+        }
+        else
+        {
+          m_ppcCU[uiDepth]->getDisMvpCandNBDV(&DvInfo);
+        }
       }
-      else
-#endif
-      {
-        m_ppcCU[uiDepth]->getDisMvpCandNBDV(&DvInfo);
-      }
-#if NH_3D_IV_MERGE
-      }
-#endif
 #if ENC_DEC_TRACE && NH_MV_ENC_DEC_TRAC   
       if ( g_decTraceDispDer )
       {
@@ -372,7 +343,7 @@ if(!pcCU->getSlice()->isIntra())
       m_ppcCU[uiDepth]->setPartSizeSubParts(ePartTemp, 0, uiDepth);
       m_ppcCU[uiDepth]->setWidth(0, cWidTemp);
       m_ppcCU[uiDepth]->setHeight(0, cHeightTemp);
-     }
+    }
   }
 #endif
 
@@ -381,7 +352,7 @@ if(!pcCU->getSlice()->isIntra())
     setIsChromaQpAdjCoded(true);
   }
 
-  if (pps.getTransquantBypassEnableFlag())
+  if (pps.getTransquantBypassEnabledFlag())
   {
     m_pcEntropyDecoder->decodeCUTransquantBypassFlag( pcCU, uiAbsPartIdx, uiDepth );
   }
@@ -402,18 +373,13 @@ if(!pcCU->getSlice()->isIntra())
 #endif
     m_ppcCU[uiDepth]->copyInterPredInfoFrom( pcCU, uiAbsPartIdx, REF_PIC_LIST_0 );
     m_ppcCU[uiDepth]->copyInterPredInfoFrom( pcCU, uiAbsPartIdx, REF_PIC_LIST_1 );
-#if NH_3D_IV_MERGE
+#if NH_3D
     m_ppcCU[uiDepth]->copyDVInfoFrom(pcCU, uiAbsPartIdx);
-    TComMvField cMvFieldNeighbours[MRG_MAX_NUM_CANDS_MEM << 1]; // double length for mv of both lists
-    UChar uhInterDirNeighbours[MRG_MAX_NUM_CANDS_MEM];
-#else
-#if NH_3D_MLC
     TComMvField cMvFieldNeighbours[MRG_MAX_NUM_CANDS_MEM << 1]; // double length for mv of both lists
     UChar uhInterDirNeighbours[MRG_MAX_NUM_CANDS_MEM];
 #else
     TComMvField cMvFieldNeighbours[MRG_MAX_NUM_CANDS << 1]; // double length for mv of both lists
     UChar uhInterDirNeighbours[MRG_MAX_NUM_CANDS];
-#endif
 #endif
     Int numValidMergeCand = 0;
     for( UInt ui = 0; ui < m_ppcCU[uiDepth]->getSlice()->getMaxNumMergeCand(); ++ui )
@@ -422,48 +388,36 @@ if(!pcCU->getSlice()->isIntra())
     }
     m_pcEntropyDecoder->decodeMergeIndex( pcCU, 0, uiAbsPartIdx, uiDepth );
     UInt uiMergeIndex = pcCU->getMergeIndex(uiAbsPartIdx);
-#if NH_3D_ARP
+#if NH_3D
     m_pcEntropyDecoder->decodeARPW( pcCU , uiAbsPartIdx , uiDepth );
-#endif
-#if NH_3D_IC
     m_pcEntropyDecoder->decodeICFlag( pcCU, uiAbsPartIdx, uiDepth );
-#endif
 
-
-#if NH_3D_VSP
     Int vspFlag[MRG_MAX_NUM_CANDS_MEM];
     memset(vspFlag, 0, sizeof(Int)*MRG_MAX_NUM_CANDS_MEM);
-#endif
-#if NH_3D_SPIVMP
+
     Bool bSPIVMPFlag[MRG_MAX_NUM_CANDS_MEM];
     memset(bSPIVMPFlag, false, sizeof(Bool)*MRG_MAX_NUM_CANDS_MEM);
     TComMvField*  pcMvFieldSP;
     UChar* puhInterDirSP;
     pcMvFieldSP = new TComMvField[pcCU->getPic()->getPicSym()->getNumPartitionsInCtu()*2]; 
     puhInterDirSP = new UChar[pcCU->getPic()->getPicSym()->getNumPartitionsInCtu()]; 
-#endif
-
-#if NH_3D_MLC
     m_ppcCU[uiDepth]->initAvailableFlags();
 #endif
+#if MCTS_ENC_CHECK
+    UInt numSpatialMergeCandidates = 0;
+    m_ppcCU[uiDepth]->getInterMergeCandidates( 0, 0, cMvFieldNeighbours, uhInterDirNeighbours, numValidMergeCand, numSpatialMergeCandidates, uiMergeIndex );
+#if MCTS_ENC_CHECK
+    if ( m_pConformanceCheck->getTMctsCheck() && m_ppcCU[uiDepth]->isLastColumnCTUInTile() && (uiMergeIndex >= numSpatialMergeCandidates) )
+    {
+      m_pConformanceCheck->flagTMctsError("Merge Index using non-spatial merge candidate (Skip)");
+    }
+#endif
+#else
     m_ppcCU[uiDepth]->getInterMergeCandidates( 0, 0, cMvFieldNeighbours, uhInterDirNeighbours, numValidMergeCand, uiMergeIndex );
-#if NH_3D_MLC
-    m_ppcCU[uiDepth]->xGetInterMergeCandidates( 0, 0, cMvFieldNeighbours, uhInterDirNeighbours 
-#if NH_3D_SPIVMP
-      , pcMvFieldSP, puhInterDirSP
 #endif
-      , numValidMergeCand, uiMergeIndex );
-
-    m_ppcCU[uiDepth]->buildMCL( cMvFieldNeighbours, uhInterDirNeighbours
-#if NH_3D_VSP
-      , vspFlag
-#endif
-#if NH_3D_SPIVMP
-      , bSPIVMPFlag
-#endif
-      , numValidMergeCand );
-#endif
-#if NH_3D_VSP
+#if NH_3D
+    m_ppcCU[uiDepth]->xGetInterMergeCandidates( 0, 0, cMvFieldNeighbours, uhInterDirNeighbours, pcMvFieldSP, puhInterDirSP, numValidMergeCand, uiMergeIndex );
+    m_ppcCU[uiDepth]->buildMCL( cMvFieldNeighbours, uhInterDirNeighbours, vspFlag, bSPIVMPFlag, numValidMergeCand );
     pcCU->setVSPFlagSubParts( vspFlag[uiMergeIndex], uiAbsPartIdx, 0, uiDepth );
 #endif
 
@@ -478,7 +432,7 @@ if(!pcCU->getSlice()->isIntra())
         pcCU->setMVPNumSubParts( 0, RefPicList( uiRefListIdx ), uiAbsPartIdx, 0, uiDepth);
         pcCU->getCUMvField( RefPicList( uiRefListIdx ) )->setAllMvd( cTmpMv, SIZE_2Nx2N, uiAbsPartIdx, uiDepth );
         pcCU->getCUMvField( RefPicList( uiRefListIdx ) )->setAllMvField( cMvFieldNeighbours[ 2*uiMergeIndex + uiRefListIdx ], SIZE_2Nx2N, uiAbsPartIdx, uiDepth );
-#if NH_3D_VSP
+#if NH_3D
         if( pcCU->getVSPFlag( uiAbsPartIdx ) != 0 )
         {
           if ( uhInterDirNeighbours[ uiMergeIndex ] & (1<<uiRefListIdx) )
@@ -511,7 +465,7 @@ if(!pcCU->getSlice()->isIntra())
 #endif
       }
     }
-#if NH_3D_SPIVMP
+#if NH_3D
     pcCU->setSPIVMPFlagSubParts(bSPIVMPFlag[uiMergeIndex], uiAbsPartIdx, 0, uiDepth ); 
     if (bSPIVMPFlag[uiMergeIndex])
     {
@@ -569,52 +523,52 @@ if(!pcCU->getSlice()->isIntra())
 #endif
 
     xFinishDecodeCU( pcCU, uiAbsPartIdx, uiDepth, isLastCtuOfSliceSegment );
-#if NH_3D_IV_MERGE
+#if NH_3D
     xDecompressCU(pcCU, uiAbsPartIdx, uiDepth );
 #endif
 
     return;
   }
-#if NH_3D_DIS
+#if NH_3D
   m_pcEntropyDecoder->decodeDIS( pcCU, uiAbsPartIdx, uiDepth );
   if(!pcCU->getDISFlag(uiAbsPartIdx))
   {
 #endif
 
-  m_pcEntropyDecoder->decodePredMode( pcCU, uiAbsPartIdx, uiDepth );
-  m_pcEntropyDecoder->decodePartSize( pcCU, uiAbsPartIdx, uiDepth );
+    m_pcEntropyDecoder->decodePredMode( pcCU, uiAbsPartIdx, uiDepth );
+    m_pcEntropyDecoder->decodePartSize( pcCU, uiAbsPartIdx, uiDepth );
 
-  if (pcCU->isIntra( uiAbsPartIdx ) && pcCU->getPartitionSize( uiAbsPartIdx ) == SIZE_2Nx2N )
-  {
-    m_pcEntropyDecoder->decodeIPCMInfo( pcCU, uiAbsPartIdx, uiDepth );
-
-    if(pcCU->getIPCMFlag(uiAbsPartIdx))
+    if (pcCU->isIntra( uiAbsPartIdx ) && pcCU->getPartitionSize( uiAbsPartIdx ) == SIZE_2Nx2N )
     {
-#if NH_3D_SDC_INTRA
-      m_pcEntropyDecoder->decodeSDCFlag( pcCU, uiAbsPartIdx, uiDepth );
+      m_pcEntropyDecoder->decodeIPCMInfo( pcCU, uiAbsPartIdx, uiDepth );
+
+      if(pcCU->getIPCMFlag(uiAbsPartIdx))
+      {
+#if NH_3D
+        m_pcEntropyDecoder->decodeSDCFlag( pcCU, uiAbsPartIdx, uiDepth );
 #endif
-      xFinishDecodeCU( pcCU, uiAbsPartIdx, uiDepth, isLastCtuOfSliceSegment );
-#if NH_3D_IV_MERGE
-      xDecompressCU(pcCU, uiAbsPartIdx, uiDepth );
+        xFinishDecodeCU( pcCU, uiAbsPartIdx, uiDepth, isLastCtuOfSliceSegment );
+#if NH_3D
+        xDecompressCU(pcCU, uiAbsPartIdx, uiDepth );
 #endif
-      return;
+        return;
+      }
     }
-  }
 
-  // prediction mode ( Intra : direction mode, Inter : Mv, reference idx )
-  m_pcEntropyDecoder->decodePredInfo( pcCU, uiAbsPartIdx, uiDepth, m_ppcCU[uiDepth]);
+    // prediction mode ( Intra : direction mode, Inter : Mv, reference idx )
+    m_pcEntropyDecoder->decodePredInfo( pcCU, uiAbsPartIdx, uiDepth, m_ppcCU[uiDepth]);
 
-  // Coefficient decoding
-  Bool bCodeDQP = getdQPFlag();
-  Bool isChromaQpAdjCoded = getIsChromaQpAdjCoded();
-  m_pcEntropyDecoder->decodeCoeff( pcCU, uiAbsPartIdx, uiDepth, bCodeDQP, isChromaQpAdjCoded );
-  setIsChromaQpAdjCoded( isChromaQpAdjCoded );
-  setdQPFlag( bCodeDQP );
-#if NH_3D_DIS
+    // Coefficient decoding
+    Bool bCodeDQP = getdQPFlag();
+    Bool isChromaQpAdjCoded = getIsChromaQpAdjCoded();
+    m_pcEntropyDecoder->decodeCoeff( pcCU, uiAbsPartIdx, uiDepth, bCodeDQP, isChromaQpAdjCoded );
+    setIsChromaQpAdjCoded( isChromaQpAdjCoded );
+    setdQPFlag( bCodeDQP );
+#if NH_3D
   }
 #endif
   xFinishDecodeCU( pcCU, uiAbsPartIdx, uiDepth, isLastCtuOfSliceSegment );
-#if NH_3D_IV_MERGE
+#if NH_3D
   xDecompressCU(pcCU, uiAbsPartIdx, uiDepth );
 #endif
 }
@@ -637,7 +591,7 @@ Void TDecCu::xFinishDecodeCU( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth,
 Void TDecCu::xDecompressCU( TComDataCU* pCtu, UInt uiAbsPartIdx,  UInt uiDepth )
 {
   TComPic* pcPic = pCtu->getPic();
-#if !NH_3D_IV_MERGE
+#if !NH_3D
   TComSlice * pcSlice = pCtu->getSlice();
   const TComSPS &sps=*(pcSlice->getSPS());
 
@@ -680,15 +634,13 @@ Void TDecCu::xDecompressCU( TComDataCU* pCtu, UInt uiAbsPartIdx,  UInt uiDepth )
   switch( m_ppcCU[uiDepth]->getPredictionMode(0) )
   {
     case MODE_INTER:
-#if NH_3D_DBBP
+#if NH_3D
     if( m_ppcCU[uiDepth]->getDBBPFlag(0) )
     {
       xReconInterDBBP( m_ppcCU[uiDepth], uiAbsPartIdx, uiDepth );
     }
     else
     {
-#endif
-#if NH_3D_SDC_INTER
       if( m_ppcCU[uiDepth]->getSDCFlag( 0 ) )
       {
         xReconInterSDC( m_ppcCU[uiDepth], uiAbsPartIdx, uiDepth );
@@ -697,32 +649,21 @@ Void TDecCu::xDecompressCU( TComDataCU* pCtu, UInt uiAbsPartIdx,  UInt uiDepth )
       {
 #endif
       xReconInter( m_ppcCU[uiDepth], uiDepth );
-#if NH_3D_SDC_INTER
+#if NH_3D
       }
-#endif
-#if NH_3D_DBBP
     }
 #endif
       break;
     case MODE_INTRA:
 #if NH_3D
-#if NH_3D_DIS
     if( m_ppcCU[uiDepth]->getDISFlag(0) )
     {
       xReconDIS( m_ppcCU[uiDepth], 0, uiDepth );
     }
-#else
-    if(false )
-    {
-     // xReconDIS( m_ppcCU[uiDepth], 0, uiDepth );
-    }
-#endif
-#if NH_3D_SDC_INTRA
     else if( m_ppcCU[uiDepth]->getSDCFlag(0) )
     {
       xReconIntraSDC( m_ppcCU[uiDepth], 0, uiDepth );
     }
-#endif
     else
 #endif
       xReconIntraQT( m_ppcCU[uiDepth], uiDepth );
@@ -755,6 +696,12 @@ Void TDecCu::xReconInter( TComDataCU* pcCU, UInt uiDepth )
 {
 
   // inter prediction
+#if MCTS_ENC_CHECK
+  if (m_pConformanceCheck->getTMctsCheck()  && !m_pcPrediction->checkTMctsMvp(pcCU))
+  {
+    m_pConformanceCheck->flagTMctsError("motion vector across tile boundaries");
+  }
+#endif
   m_pcPrediction->motionCompensation( pcCU, m_ppcYuvReco[uiDepth] );
 
 #if DEBUG_STRING
@@ -793,7 +740,7 @@ Void TDecCu::xReconInter( TComDataCU* pcCU, UInt uiDepth )
 
 }
 
-#if NH_3D_DIS
+#if NH_3D
 Void TDecCu::xReconDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
 {
   UInt uiWidth        = pcCU->getWidth  ( 0 );
@@ -868,8 +815,7 @@ Void TDecCu::xReconDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
     pRecCr += uiStrideC;
   }
 }
-#endif
-#if NH_3D_SDC_INTER
+
 Void TDecCu::xReconInterSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
 {
   // inter prediction
@@ -912,9 +858,7 @@ Void TDecCu::xReconInterSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
     pRecCr += uiStrideC;
   }
 }
-#endif
 
-#if NH_3D_DBBP
 Void TDecCu::xReconInterDBBP( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
 {
   AOF(!pcCU->getSlice()->getIsDepth());
@@ -925,11 +869,7 @@ Void TDecCu::xReconInterDBBP( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth 
   
   // get collocated depth block
   UInt uiDepthStride = 0;
-#if H_3D_FCO
-  Pel* pDepthPels = pcCU->getVirtualDepthBlock(pcCU->getZorderIdxInCU(), pcCU->getWidth(0), pcCU->getHeight(0), uiDepthStride);
-#else
   Pel* pDepthPels = pcCU->getVirtualDepthBlock(0, pcCU->getWidth(0), pcCU->getHeight(0), uiDepthStride);
-#endif
   AOF( pDepthPels != NULL );
   AOF( uiDepthStride != 0 );
   
@@ -955,13 +895,11 @@ Void TDecCu::xReconInterDBBP( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth 
       RefPicList eRefList = (RefPicList)uiRefListIdx;
       pcCU->getMvField(pcCU, uiPartAddr, eRefList, pDBBPTmpData->acMvField[uiSegment][eRefList]);
     }
-    
-#if NH_3D
+
     AOF( pcCU->getARPW(uiPartAddr) == 0 );
     AOF( pcCU->getICFlag(uiPartAddr) == false );
     AOF( pcCU->getSPIVMPFlag(uiPartAddr) == false );
     AOF( pcCU->getVSPFlag(uiPartAddr) == 0 );
-#endif
   }
   
   // do motion compensation for each segment as 2Nx2N
@@ -1080,7 +1018,7 @@ TDecCu::xIntraRecBlk(       TComYuv*    pcRecoYuv,
 
 
   //===== get prediction signal =====
-#if NH_3D_DMM
+#if NH_3D
   if( bIsLuma && isDmmMode( uiChFinalMode ) )
   {
     m_pcPrediction->predIntraLumaDmm( pcCU, uiAbsPartIdx, getDmmType( uiChFinalMode ), piPred, uiStride, uiWidth, uiHeight );
@@ -1089,7 +1027,7 @@ TDecCu::xIntraRecBlk(       TComYuv*    pcRecoYuv,
   {
 #endif
   m_pcPrediction->predIntraAng( compID,   uiChFinalMode, 0 /* Decoder does not have an original image */, 0, piPred, uiStride, rTu, bUseFilteredPredictions );
-#if NH_3D_DMM
+#if NH_3D
   }
 #endif
 
@@ -1254,7 +1192,7 @@ TDecCu::xReconIntraQT( TComDataCU* pcCU, UInt uiDepth )
   }
 }
 
-#if NH_3D_SDC_INTRA
+#if NH_3D
 Void TDecCu::xReconIntraSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
 {
   TComYuv* pcRecoYuv  = m_ppcYuvReco[uiDepth];
@@ -1283,7 +1221,6 @@ Void TDecCu::xReconIntraSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
   Bool* pbMask = NULL;
   UInt uiMaskStride = 0;
 
-#if NH_3D_DMM
   if( isDmmMode( uiLumaPredMode ) )
   {
     assert( uiWidth == uiHeight  );
@@ -1329,7 +1266,7 @@ Void TDecCu::xReconIntraSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
   }
   else // regular HEVC intra modes
   {
-#endif
+
     uiNumSegments = 1;
 
     if( ( uiWidth >> pcCU->getSlice()->getSPS()->getQuadtreeTULog2MaxSize() ) > 1 )
@@ -1388,23 +1325,17 @@ Void TDecCu::xReconIntraSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
     uiRecIPredStride  = pcCU->getPic()->getPicYuvRec()->getStride( COMPONENT_Y );
 
     m_pcPrediction->predConstantSDC( piPred, uiStride, uiWidth, apDCPredValues[0] ); apDCPredValues[1] = 0;
-#if NH_3D_DMM
   }
-#endif
-  
+
   // reconstruct residual based on mask + DC residuals
   Pel apDCResiValues[2];
   for( UInt uiSegment = 0; uiSegment < uiNumSegments; uiSegment++ )
   {
-#if NH_3D_DLT
     Pel   pPredIdx    = pcCU->getSlice()->getPPS()->getDLT()->depthValue2idx( pcCU->getSlice()->getLayerIdInVps(), apDCPredValues[uiSegment] );
     Pel   pResiIdx    = pcCU->getSDCSegmentDCOffset(uiSegment, uiAbsPartIdx);
     Pel   pRecoValue  = pcCU->getSlice()->getPPS()->getDLT()->idx2DepthValue( pcCU->getSlice()->getLayerIdInVps(), pPredIdx + pResiIdx );
 
     apDCResiValues[uiSegment]  = pRecoValue - apDCPredValues[uiSegment];
-#else
-    apDCResiValues[uiSegment]  = pcCU->getSDCSegmentDCOffset(uiSegment, uiAbsPartIdx);
-#endif
   }
   
   //===== reconstruction =====
@@ -1449,9 +1380,7 @@ Void TDecCu::xReconIntraSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, UInt uiDepth )
     pRecCb += uiStrideC;
     pRecCr += uiStrideC;
   }
-#if NH_3D_DMM
   if( pbMask ) { delete[] pbMask; }
-#endif
 }
 #endif
 

@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
 
  *
@@ -41,7 +41,9 @@
 #include "TComPic.h"
 #include "TLibEncoder/TEncSbac.h"
 #include "TLibDecoder/TDecSbac.h"
-
+#if NH_MV
+#include <set>
+#endif
 
 //! \ingroup TLibCommon
 //! \{
@@ -138,17 +140,13 @@ TComSlice::TComSlice()
 , m_pocMsbCycleVal                (0)
 , m_pocMsbValRequiredFlag         (false)
 #endif
-#if NH_3D_IC
+#if NH_3D
 , m_bApplyIC                      (false)
 , m_icSkipParseFlag               (false)
-#endif
-#if NH_3D
 , m_inCmpPredFlag                 (false)
 , m_numViews                      (0)
 , m_depthToDisparityB             (NULL)
 , m_depthToDisparityF             (NULL)
-#endif
-#if NH_3D_DIS
 , m_bApplyDIS                     (false)
 #endif
 #endif
@@ -288,7 +286,7 @@ Void TComSlice::initSlice()
   {
     m_iSliceChromaQpDelta[component] = 0;
   }
-#if NH_3D_IV_MERGE
+#if NH_3D
   m_maxNumMergeCand = MRG_MAX_NUM_CANDS_MEM;
 #else
   m_maxNumMergeCand = MRG_MAX_NUM_CANDS;
@@ -299,7 +297,7 @@ Void TComSlice::initSlice()
   m_substreamSizes.clear();
   m_cabacInitFlag        = false;
   m_enableTMVPFlag = true;
-#if NH_3D_TMVP
+#if NH_3D
   m_aiAlterRefIdx[0]                  = -1;
   m_aiAlterRefIdx[1]                  = -1;
 #endif
@@ -827,7 +825,6 @@ Void TComSlice::initEqualRef()
   }
 }
 #if NH_3D
-#if NH_3D_TMVP
 Void TComSlice::generateAlterRefforTMVP()
 {
   for ( UInt uiRefListIdx = 0; uiRefListIdx < 2; uiRefListIdx++ )
@@ -848,7 +845,6 @@ Void TComSlice::generateAlterRefforTMVP()
     }
   }
 }
-#endif
 #endif
 
 #if NH_3D
@@ -1168,10 +1164,8 @@ Void TComSlice::copySliceInfo(TComSlice *pSrc)
     m_interLayerPredLayerIdc[ layer ] = pSrc->m_interLayerPredLayerIdc[ layer ]; 
   }
 #endif
-#if NH_3D_DIS
+#if NH_3D
   m_bApplyDIS = pSrc->m_bApplyDIS;
-#endif
-#if NH_3D_IC
   m_bApplyIC = pSrc->m_bApplyIC;
   m_icSkipParseFlag = pSrc->m_icSkipParseFlag;
 #endif
@@ -1966,17 +1960,17 @@ TComVPS::TComVPS()
 
   for( Int i = 0; i < MAX_NUM_LAYERS; i++ )
   {
-    m_layerIdInNuh      [i] = ( i == 0 ) ? 0 : -1; 
-    m_numDirectRefLayers[i] = 0; 
+    m_layerIdInNuh        [i] = ( i == 0 ) ? 0 : -1; 
+    m_numDirectRefLayers  [i] = 0; 
 #if NH_3D
-    m_numRefListLayers[i] = 0; 
+    m_numRefListLayers    [i] = 0; 
 #endif
-    m_vpsRepFormatIdx    [i] = 0; 
+    m_vpsRepFormatIdx     [i] = 0; 
     m_pocLsbNotPresentFlag[i] = 0;    
-    m_viewIdVal          [i] = 0; 
+    m_viewIdVal           [i] = 0; 
 
 #if NH_3D
-    m_viewIndex         [i] = -1; 
+    m_viewIndex           [i] = -1; 
 #endif
 
     for( Int j = 0; j < MAX_NUM_LAYERS; j++ )
@@ -1997,8 +1991,6 @@ TComVPS::TComVPS()
     {
       m_dimensionId[i][j] = 0;
     }
-#if NH_3D_ARP
-#endif
   }  
 #endif
 }
@@ -2282,6 +2274,22 @@ Int    TComVPS::getNumOutputLayerSets() const
 }
 
 
+#if NH_3D
+Bool TComVPS::isFirstDepthLayer(Int layerIdInNuh) const
+{
+  Bool firstDepthLayer = false;
+  for(Int i = 0; i <= getMaxLayersMinus1(); i++  )
+  {
+    Int curLayerIdInNuh = getLayerIdInNuh( i );
+    if ( getVpsDepthFlag( curLayerIdInNuh ) )
+    {
+      firstDepthLayer =  ( curLayerIdInNuh == layerIdInNuh);
+      break;
+    }
+  }
+  return firstDepthLayer;
+}
+#endif
 
 Void TComVPS::deriveLayerSetLayerIdList()
 {
@@ -2487,6 +2495,71 @@ Void TComVPS::printPTL() const
   std::cout << std::endl;
 }
 
+
+Void TComVPS::printRepFormat() const
+{
+
+  vector<Int> idc;
+  vector<Int> width;
+  vector<Int> height; 
+  vector<Int> chromaAndBitDepthPresent;
+  vector<Int> chormaFormat;   
+  vector<Int> bitDepthLuma; 
+  vector<Int> bitDepthChroma;
+  vector<Int> conformanceWindowPresent; 
+  vector<Int> confLeftOff;
+  vector<Int> confRightOff;
+  vector<Int> confTopOff;
+  vector<Int> confBottomOff;
+
+  for (Int i = 0; i <= getVpsNumRepFormatsMinus1(); i++ )
+  {
+    const TComRepFormat* repFormat = getRepFormat( i );
+
+    idc                             .push_back(        i             );
+    width                           .push_back(  repFormat->getPicWidthVpsInLumaSamples()  );
+    height                          .push_back(  repFormat->getPicHeightVpsInLumaSamples() );
+    chromaAndBitDepthPresent        .push_back(  repFormat->getChromaAndBitDepthVpsPresentFlag() ? 1 : 0    );
+    chormaFormat                    .push_back(  repFormat->getChromaFormatVpsIdc()        );
+    bitDepthLuma                    .push_back(  repFormat->getBitDepthVpsLumaMinus8()     );
+    bitDepthChroma                  .push_back(  repFormat->getBitDepthVpsChromaMinus8()   );
+    conformanceWindowPresent        .push_back(  repFormat->getConformanceWindowVpsFlag()  );
+    confLeftOff                     .push_back(  repFormat->getConfWinVpsLeftOffset()      );
+    confRightOff                    .push_back(  repFormat->getConfWinVpsRightOffset()     );
+    confTopOff                      .push_back(  repFormat->getConfWinVpsTopOffset()       );
+    confBottomOff                   .push_back(  repFormat->getConfWinVpsBottomOffset()    );
+  }
+
+  std::cout << std::right << std::setw(60) << std::setfill('-') << " " << std::setfill(' ') << std::endl << "Rep Format" << std::endl; 
+  
+  std::vector<Int> repFormatIdx;
+
+  for (Int i = 0; i <= getMaxLayersMinus1(); i++ )
+  {
+    repFormatIdx.push_back( getVpsRepFormatIdx(i ) );
+  }
+
+  xPrintArray( "rep_format_idx", getMaxLayersMinus1()+1, repFormatIdx, false  );
+
+  std::cout << std::endl;
+
+  xPrintArray( "i"                                      , getVpsNumRepFormatsMinus1()+1, idc                                    , false, 6 );
+  xPrintArray( "pic_width_vps_in_luma_samples"          , getVpsNumRepFormatsMinus1()+1, width                                  , false, 6 );
+  xPrintArray( "pic_height_vps_in_luma_samples"         , getVpsNumRepFormatsMinus1()+1, height                                 , false, 6 );       
+  xPrintArray( "chroma_and_bit_depth_vps_present_flag"  , getVpsNumRepFormatsMinus1()+1, chromaAndBitDepthPresent               , false, 6 );     
+  xPrintArray( "chroma_format_vps_idc"                  , getVpsNumRepFormatsMinus1()+1, chormaFormat                           , false, 6 );     
+  xPrintArray( "bit_depth_vps_luma_minus8"              , getVpsNumRepFormatsMinus1()+1, bitDepthLuma                           , false, 6 );     
+  xPrintArray( "bit_depth_vps_chroma_minus8"            , getVpsNumRepFormatsMinus1()+1, bitDepthChroma                         , false, 6 );     
+  xPrintArray( "conformance_window_vps_flag"            , getVpsNumRepFormatsMinus1()+1, conformanceWindowPresent               , false, 6 );     
+  xPrintArray( "conf_win_vps_left_offset"               , getVpsNumRepFormatsMinus1()+1, confLeftOff                            , false, 6 );     
+  xPrintArray( "conf_win_vps_right_offset"              , getVpsNumRepFormatsMinus1()+1, confRightOff                           , false, 6 );     
+  xPrintArray( "conf_win_vps_top_offset"                , getVpsNumRepFormatsMinus1()+1, confTopOff                             , false, 6 );     
+  xPrintArray( "conf_win_vps_bottom_offset"             , getVpsNumRepFormatsMinus1()+1, confBottomOff                          , false, 6 );     
+
+  std::cout << std::endl;
+}
+
+
 Void TComVPS::printLayerDependencies() const
 {
   vector<Int> fullArray;
@@ -2613,6 +2686,48 @@ Void TComVPS::printLayerSets() const
   xPrintArray( "NecessaryLayerFlag"  , getNumOutputLayerSets(), rangeOutputLayerSets, numLayersInLayerSetForOutputLayerSet, m_necessaryLayerFlag   , true );
   xPrintArray( "TargetDecLayerIdList", getNumOutputLayerSets(), rangeOutputLayerSets, numDecLayer,                     m_targetDecLayerIdLists, true );
   std::cout << endl;
+}
+
+IntAry1d TComVPS::getLayersOfVpsPtl(Int idxOfVpsPtl) const
+{
+  std::set<Int> applicableLayerIdsInVps;
+  // Get max chroma format and max bit depth of layers to which ptl is applicable to.
+
+  if ( idxOfVpsPtl == 0 || idxOfVpsPtl == 1 )
+  {
+    // If the profile_tier_level( ) syntax structure is included in an active SPS for the base layer or is the profile_tier_level( ) syntax structure 
+    // VpsProfileTierLevel[ 0 ], it applies to the OLS containing all layers in the bitstream but with only the base layer being the output layer.
+
+    // the value of profile_tier_level_idx[ 0 ][ 0 ] is inferred to be equal to 1, such that 
+    // VpsProfileTierLevel[ 1 ] applies to the 0-th OLS, which contains only the base layer that is the only output layer.
+
+    // Consider only the base layer
+    applicableLayerIdsInVps.insert( 0 );
+  }
+  else
+  {
+    // Otherwise, the profile_tier_level( ) syntax structure provides profile, tier and level to which a layer in an OLS conforms 
+    // and the profile_tier_level_idx[ i ][ j ] syntax element specifies that the profile_tier_level( ) syntax structure 
+    // VpsProfileTierLevel[ profile_tier_level_idx[ i ][ j ] ] applies to the j-th layer of the i-th OLS.
+
+    for (Int j = 0; j < getNumOutputLayerSets(); j++ )
+    {
+      for (Int k = 0; k < getNumOutputLayersInOutputLayerSet( j );  k++)
+      {
+        if ( getProfileTierLevelIdx(j,k)  == idxOfVpsPtl )
+        {
+          applicableLayerIdsInVps.insert( getLayerIdInVps( getTargetOptLayerIdList( j )[ k ]  ) );
+        }
+      }
+    }
+  }
+
+  IntAry1d layers;
+  for(std::set<Int>::iterator it = applicableLayerIdsInVps.begin(); it != applicableLayerIdsInVps.end(); ++it  )
+  {
+    layers.push_back( *it ); 
+  }
+  return layers;
 }
 
 #if NH_3D
@@ -2773,8 +2888,9 @@ TComSPS::TComSPS()
   m_spsRangeExtensionsFlag     = false;
   m_spsMultilayerExtensionFlag = false;
   m_spsExtension5bits          = 0;
-  m_sps3dExtensionFlag         = false; 
-
+  m_sps3dExtensionFlag         = false;   
+  m_layerId                    = -1; 
+  m_inferredRepFormat          = NULL;
 #endif
 
 }
@@ -2821,7 +2937,7 @@ TComPPS::TComPPS()
 , m_chromaCrQpOffset                 (0)
 , m_numRefIdxL0DefaultActive         (1)
 , m_numRefIdxL1DefaultActive         (1)
-, m_TransquantBypassEnableFlag       (false)
+, m_TransquantBypassEnabledFlag      (false)
 , m_useTransformSkip                 (false)
 , m_dependentSliceSegmentsEnabledFlag(false)
 , m_tilesEnabledFlag                 (false)
@@ -2830,7 +2946,7 @@ TComPPS::TComPPS()
 , m_uniformSpacingFlag               (false)
 , m_numTileColumnsMinus1             (0)
 , m_numTileRowsMinus1                (0)
-, m_signHideFlag                     (false)
+, m_signDataHidingEnabledFlag        (false)
 , m_cabacInitPresentFlag             (false)
 , m_sliceHeaderExtensionPresentFlag  (false)
 , m_loopFilterAcrossSlicesEnabledFlag(false)
@@ -2841,7 +2957,7 @@ TComPPS::TComPPS()
 , m_ppsScalingListRefLayerId         (0)
 , m_pocResetInfoPresentFlag          (false)
 #endif
-#if NH_3D_DLT
+#if NH_3D
 , m_cDLT                             ()
 #endif
 {
@@ -2858,8 +2974,8 @@ TComPPS::~TComPPS()
 {
 }
 
-#if NH_3D_DLT
-TComDLT::TComDLT()
+#if NH_3D
+TComDLT::TComDLT( )
 : m_bDltPresentFlag(false)
 , m_iNumDepthViews(0)
 , m_uiDepthViewBitDepth(8)
@@ -3003,14 +3119,50 @@ Void TComDLT::setDeltaDLT( Int layerIdInVps, std::vector<Int> piDLTInRef, UInt u
 #endif
 
 #if NH_MV
-Void TComSPS::inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool encoder )
-{
-  if ( getMultiLayerExtSpsFlag() )
-  {    
-    Int            repFormatIdx = getUpdateRepFormatFlag() ?  getSpsRepFormatIdx() : vps->getVpsRepFormatIdx( vps->getLayerIdInVps( layerIdCurr ) ) ;
-    const TComRepFormat* repFormat    = vps->getRepFormat( repFormatIdx ); 
+Void TComSPS::inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool alreadySet )
+{ 
+  // Parameters are present in the SPS
+  // - base layer or muliLayerExpSpsFlag equal to zero
 
-    if ( encoder )
+  // It is a requirement of bitstream conformance that, when present, the value of chroma_format_idc, 
+  // separate_colour_plane_flag, pic_width_in_luma_samples, pic_height_in_luma_samples, bit_depth_luma_minus8 or 
+  // bit_depth_chroma_minus8 shall be less than or equal to chroma_format_vps_idc, separate_colour_plane_vps_flag, 
+  // pic_width_vps_in_luma_samples, pic_height_vps_in_luma_samples, bit_depth_vps_luma_minus8, or bit_depth_vps_chroma_minus8, 
+  // respectively, of the vps_rep_format_idx[ j ]-th rep_format( ) syntax structure 
+  // in the active VPS, where j is equal to LayerIdxInVps[ layerIdCurr ].
+
+  Bool baseLayer               = ( layerIdCurr == 0 );
+  Bool independentNonBaseLayer = vps->isIndependendNonBaseLayer( layerIdCurr );
+  Bool multiLayerExtSpsFlag    = getMultiLayerExtSpsFlag(); 
+
+  Int            repFormatIdx = getUpdateRepFormatFlag() ?  getSpsRepFormatIdx() : vps->getVpsRepFormatIdx( vps->getLayerIdInVps( layerIdCurr ) ) ;
+  const TComRepFormat* repFormat    = vps->getRepFormat( repFormatIdx ); 
+
+  assert( !( multiLayerExtSpsFlag && ( independentNonBaseLayer || baseLayer )) ); 
+
+  Bool presentInSps = !multiLayerExtSpsFlag;
+  if ( presentInSps )
+  {
+    // Values have been set before in xInitSps
+
+    assert( getChromaFormatIdc()      <=  repFormat->getChromaFormatVpsIdc()         ); 
+    //// ToDo: add when supported: 
+    ///  assert( getSeperateColourPlaneFlag() <=  repFormat->getSeparateColourPlaneVpsFlag() ) ; 
+
+    assert( getPicWidthInLumaSamples()  <= repFormat->getPicWidthVpsInLumaSamples()    ); 
+    assert( getPicHeightInLumaSamples() <= repFormat->getPicHeightVpsInLumaSamples()   ); 
+
+    assert( getBitDepth( CHANNEL_TYPE_LUMA   )  <= repFormat->getBitDepthVpsLumaMinus8()   + 8 );         
+    assert( getBitDepth( CHANNEL_TYPE_CHROMA )  <= repFormat->getBitDepthVpsChromaMinus8() + 8 ); 
+  }
+
+  if ( !independentNonBaseLayer )
+  {
+
+    Window &spsConf    = getConformanceWindow();    
+
+    // Inference when not already done at the encoder.
+    if ( alreadySet )
     {
       assert( getChromaFormatIdc() ==  (ChromaFormat) repFormat->getChromaFormatVpsIdc() );         
       //// ToDo: add when supported: 
@@ -3024,6 +3176,13 @@ Void TComSPS::inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool encoder )
 
       assert( getBitDepth              ( CHANNEL_TYPE_CHROMA ) == repFormat->getBitDepthVpsChromaMinus8() + 8 ); 
       assert( getQpBDOffset            ( CHANNEL_TYPE_CHROMA ) == (Int) (6* ( getBitDepth( CHANNEL_TYPE_CHROMA ) -8 ) ) );
+
+      
+      assert( spsConf.getWindowLeftOffset  () == repFormat->getConfWinVpsLeftOffset()    );
+      assert( spsConf.getWindowRightOffset () == repFormat->getConfWinVpsRightOffset()   );
+      assert( spsConf.getWindowTopOffset   () == repFormat->getConfWinVpsTopOffset()     );
+      assert( spsConf.getWindowBottomOffset() == repFormat->getConfWinVpsBottomOffset()  );            
+
     }
     else
     {
@@ -3039,8 +3198,7 @@ Void TComSPS::inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool encoder )
 
       setBitDepth              ( CHANNEL_TYPE_CHROMA, repFormat->getBitDepthVpsChromaMinus8() + 8 ); 
       setQpBDOffset            ( CHANNEL_TYPE_CHROMA, (Int) (6* ( getBitDepth( CHANNEL_TYPE_CHROMA ) -8 ) ) );
-      Window &spsConf    = getConformanceWindow();    
-
+      
       // Scaled later
       spsConf.setScaledFlag( false ); 
       spsConf.setWindowLeftOffset  ( repFormat->getConfWinVpsLeftOffset()    );
@@ -3048,37 +3206,13 @@ Void TComSPS::inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool encoder )
       spsConf.setWindowTopOffset   ( repFormat->getConfWinVpsTopOffset()     );
       spsConf.setWindowBottomOffset( repFormat->getConfWinVpsBottomOffset()  );            
     }
-
-   if ( getMultiLayerExtSpsFlag() && getUpdateRepFormatFlag() )
-    {
-      assert( getChromaFormatIdc()      <=  repFormat->getChromaFormatVpsIdc()         ); 
-      //// ToDo: add when supported: 
-      // assert( getSeperateColourPlaneFlag() <=  repFormat->getSeparateColourPlaneVpsFlag() ) ; 
-
-      assert( getPicWidthInLumaSamples()  <= repFormat->getPicWidthVpsInLumaSamples()    ); 
-      assert( getPicHeightInLumaSamples() <= repFormat->getPicHeightVpsInLumaSamples()   ); 
-
-      assert( getBitDepth( CHANNEL_TYPE_LUMA   )  <= repFormat->getBitDepthVpsLumaMinus8()   + 8 );         
-      assert( getBitDepth( CHANNEL_TYPE_CHROMA )  <= repFormat->getBitDepthVpsChromaMinus8() + 8 ); 
-    }
   }
+  
 
   // Set conformance window
   Int scal = TComSPS::getWinUnitX( getChromaFormatIdc() ) ;
   getConformanceWindow().scaleOffsets( scal );
   getVuiParameters()->getDefaultDisplayWindow().scaleOffsets( scal );
-
-  if (encoder && getMultiLayerExtSpsFlag() )
-  { 
-    Int            repFormatIdx = getUpdateRepFormatFlag() ?  getSpsRepFormatIdx() : vps->getVpsRepFormatIdx( vps->getLayerIdInVps( layerIdCurr ) ) ;
-    const TComRepFormat* repFormat    = vps->getRepFormat( repFormatIdx ); 
-
-    Window &spsConf    = getConformanceWindow();    
-    assert( spsConf.getWindowLeftOffset  () == repFormat->getConfWinVpsLeftOffset()    );
-    assert( spsConf.getWindowRightOffset () == repFormat->getConfWinVpsRightOffset()   );
-    assert( spsConf.getWindowTopOffset   () == repFormat->getConfWinVpsTopOffset()     );
-    assert( spsConf.getWindowBottomOffset() == repFormat->getConfWinVpsBottomOffset()  );            
-  }
 }
 
 Void TComSPS::inferScalingList( const TComSPS* spsSrc )
@@ -3091,7 +3225,7 @@ Void TComSPS::inferScalingList( const TComSPS* spsSrc )
   }
 }
 
-Void TComSPS::inferSpsMaxDecPicBufferingMinus1( TComVPS* vps, Int targetOptLayerSetIdx, Int currLayerId, Bool encoder )
+Void TComSPS::inferSpsMaxDecPicBufferingMinus1( TComVPS* vps, Int targetOptLayerSetIdx, Int currLayerId, Bool doCheck )
 {
   if ( getMultiLayerExtSpsFlag() )
   {
@@ -3115,7 +3249,7 @@ Void TComSPS::inferSpsMaxDecPicBufferingMinus1( TComVPS* vps, Int targetOptLayer
       // This preliminary fix needs to be checked.
       Int maxNumReorderPics       = vps->getDpbSize()->getMaxVpsNumReorderPics( targetOptLayerSetIdx, i ); 
       Int maxLatencyIncreasePlus1 = vps->getDpbSize()->getMaxVpsLatencyIncreasePlus1( targetOptLayerSetIdx, i ); 
-      if ( encoder )      
+      if ( doCheck )      
       {
         assert( getMaxDecPicBuffering( i ) - 1 == maxDecPicBufferingMinus1 ); 
         // This preliminary fix needs to be checked.
@@ -3601,7 +3735,7 @@ Int TComSlice::getRefPicLayerId( Int i ) const
 #endif
 }
 #endif
-#if NH_3D_NBDV
+#if NH_3D
 Void TComSlice::setDefaultRefView()
 {
   setDefaultRefViewIdx(-1);
@@ -3635,9 +3769,7 @@ Void TComSlice::setDefaultRefView()
     setDefaultRefViewIdxAvailableFlag(true);
   }
 }
-#endif
 
-#if NH_3D_ARP
 Void TComSlice::setARPStepNum( TComPicLists*ivPicLists )
 {
   Bool tempRefPicInListsFlag = false;
@@ -3721,9 +3853,7 @@ Void TComSlice::setARPStepNum( TComPicLists*ivPicLists )
     }
   }
 }
-#endif
 
-#if NH_3D_IC
 // This is an encoder only function and should be moved to TEncSlice or TEncSearch!!
 Void TComSlice::xSetApplyIC(Bool bUseLowLatencyICEnc)
 {
@@ -3859,8 +3989,7 @@ Void TComSlice::xSetApplyIC(Bool bUseLowLatencyICEnc)
     }
   }//if(bUseLowLatencyICEnc)
 }
-#endif
-#if NH_3D_QTL
+
 Void TComSlice::setIvPicLists( TComPicLists* m_ivPicLists )
 {  
   for (Int i = 0; i < MAX_NUM_LAYERS; i++ )
@@ -3878,14 +4007,8 @@ Void TComSlice::setDepthToDisparityLUTs()
   Bool setupLUT = false; 
   
   setupLUT = setupLUT || getViewSynthesisPredFlag( ); 
-
-#if NH_3D_NBDV_REF
   setupLUT = setupLUT || getDepthRefinementFlag( );
-#endif  
-
-#if NH_3D_IV_MERGE
   setupLUT = setupLUT || ( getIvMvPredFlag() && getIsDepth() );
-#endif
 
   Int bitDepthY = getSPS()->getBitDepth(CHANNEL_TYPE_LUMA);
 
@@ -4387,7 +4510,8 @@ Void TComSlice::deriveInCmpPredAndCpAvailFlag( )
     Bool refCmpCurLIdAvailFlag = false;
     if( getVPS()->getViewCompLayerPresentFlag( m_inCmpRefViewIdcs[ i ], !getIsDepth() ) )
     {
-      Int j = getVPS()->getLayerIdInVps( getVPS()->getViewCompLayerId( m_inCmpRefViewIdcs[ i ],  !getIsDepth() ) );
+      Int jInNuh = getVPS()->getViewCompLayerId( m_inCmpRefViewIdcs[ i ],  !getIsDepth() );
+      Int j = getVPS()->getLayerIdInVps( jInNuh );
       if  ( getVPS()->getDirectDependencyFlag( getVPS()->getLayerIdInVps( getLayerId() ) ,  j ) &&
         getVPS()->getSubLayersVpsMaxMinus1( j ) >= getTemporalId()   &&
         ( getTemporalId() == 0 || getVPS()->getMaxTidIlRefPicsPlus1( j , getVPS()->getLayerIdInVps( getLayerId() ) ) > getTemporalId() )        
@@ -4737,10 +4861,12 @@ ParameterSetManager::ParameterSetManager()
 : m_vpsMap(MAX_NUM_VPS)
 , m_spsMap(MAX_NUM_SPS)
 , m_ppsMap(MAX_NUM_PPS)
-, m_activeVPSId(-1)
 #if !NH_MV
 , m_activeSPSId(-1)
+#else
+, m_spsActiveForLayer(MAX_NUM_LAYERS)
 #endif
+, m_activeVPSId(-1)
 {
 #if NH_MV  
   for (Int i = 0; i < MAX_NUM_LAYERS; i++ )
@@ -4862,6 +4988,18 @@ Bool ParameterSetManager::activatePPS(Int ppsId, Bool isIRAP)
   return false;
 }
 
+template <>
+Void ParameterSetMap<TComPPS>::setID(TComPPS* parameterSet, const Int psId)
+{
+  parameterSet->setPPSId(psId);
+}
+
+template <>
+Void ParameterSetMap<TComSPS>::setID(TComSPS* parameterSet, const Int psId)
+{
+  parameterSet->setSPSId(psId);
+}
+
 ProfileTierLevel::ProfileTierLevel()
   : m_profileSpace    (0)
   , m_tierFlag        (Level::MAIN)
@@ -4940,24 +5078,24 @@ TComPTL::TComPTL()
   ::memset(m_subLayerLevelPresentFlag,   0, sizeof(m_subLayerLevelPresentFlag  ));
 }
 
-Void calculateParameterSetChangedFlag(Bool &bChanged, const std::vector<UChar> *pOldData, const std::vector<UChar> &newData)
+Void calculateParameterSetChangedFlag(Bool &bChanged, const std::vector<UChar> *pOldData, const std::vector<UChar> *pNewData)
 {
   if (!bChanged)
   {
-    if ((pOldData==0 && pOldData!=0) || (pOldData!=0 && pOldData==0))
+    if ((pOldData==0 && pNewData!=0) || (pOldData!=0 && pNewData==0))
     {
       bChanged=true;
     }
-    else if (pOldData!=0 && pOldData!=0)
+    else if (pOldData!=0 && pNewData!=0)
     {
       // compare the two
-      if (pOldData->size() != pOldData->size())
+      if (pOldData->size() != pNewData->size())
       {
         bChanged=true;
       }
       else
       {
-        const UChar *pNewDataArray=&(newData)[0];
+        const UChar *pNewDataArray=&(*pNewData)[0];
         const UChar *pOldDataArray=&(*pOldData)[0];
         if (memcmp(pOldDataArray, pNewDataArray, pOldData->size()))
         {

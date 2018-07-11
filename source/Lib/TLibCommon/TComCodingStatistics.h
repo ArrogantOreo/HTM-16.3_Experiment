@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -80,10 +80,8 @@ enum TComCodingStatisticsType
   STATS__CABAC_BITS__SIGN_BIT,
   STATS__CABAC_BITS__ESCAPE_BITS,
 
-#if NH_3D_DBBP
+#if NH_3D
   STATS__CABAC_BITS__DBBP_FLAG,
-#endif
-#if NH_3D_ARP
   STATS__CABAC_BITS__ARP_FLAG,
 #endif
   STATS__CABAC_BITS__SAO,
@@ -98,20 +96,14 @@ enum TComCodingStatisticsType
   STATS__CABAC_BITS__ALIGNED_SIGN_BIT,
   STATS__CABAC_BITS__ALIGNED_ESCAPE_BITS,
 
-#if NH_3D_IC
+#if NH_3D
   STATS__CABAC_BITS__3D_IC,
-#endif
-#if NH_3D_DMM || NH_3D_SDC_INTRA || NH_3D_SDC_INTER
   STATS__CABAC_BITS__DELTADC_SIGN_EP,
   STATS__CABAC_BITS__DELTADC_PREFIX,
   STATS__CABAC_BITS__DELTADC_SUFFIX_EP,
-#endif
-#if NH_3D_DMM
   STATS__CABAC_BITS__NOTDMM_FLAG,
   STATS__CABAC_BITS__DMMMODE,
   STATS__CABAC_BITS__DMM1_BITS_EP,
-#endif
-#if NH_3D_SDC_INTRA
   STATS__CABAC_BITS__SDC_INTRA_FLAG,
   STATS__CABAC_BITS__SDC_DELTADC_FLAG,
 #endif
@@ -155,7 +147,7 @@ static inline const TChar* getName(TComCodingStatisticsType name)
     "CABAC_BITS__GT2_FLAG",
     "CABAC_BITS__SIGN_BIT",
     "CABAC_BITS__ESCAPE_BITS",
-#if NH_3D_DBBP
+#if NH_3D
     "CABAC_BITS__DBBP_FLAG",
 #endif
     "CABAC_BITS__SAO",
@@ -170,20 +162,14 @@ static inline const TChar* getName(TComCodingStatisticsType name)
     "CABAC_BITS__ALIGNED_SIGN_BIT",
     "CABAC_BITS__ALIGNED_ESCAPE_BITS"
 
-#if NH_3D_IC
+#if NH_3D
     "CABAC_BITS__3D_IC"
-#endif
-#if NH_3D_DMM || NH_3D_SDC_INTRA || NH_3D_SDC_INTER
    ,"STATS__CABAC_BITS__DELTADC_SIGN_EP"
    ,"STATS__CABAC_BITS__DELTADC_PREFIX"
    ,"STATS__CABAC_BITS__DELTADC_SUFFIX_EP"
-#endif
-#if NH_3D_DMM
    ,"STATS__CABAC_BITS__NOTDMM_FLAG"
    ,"STATS__CABAC_BITS__DMMMODE"
    ,"STATS__CABAC_BITS__DMM1_BITS_EP"
-#endif
-#if NH_3D_SDC_INTRA
     ,"STATS__CABAC_BITS__SDC_INTRA_FLAG"
     ,"STATS__CABAC_BITS__SDC_DELTADC_FLAG"
 #endif

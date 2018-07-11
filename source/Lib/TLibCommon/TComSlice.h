@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -1314,7 +1314,7 @@ public:
   Int     getVoiInVps( Int viewOIdx )          const;
 
   Bool    getViewCompLayerPresentFlag (Int i, Bool d ) const                    { return  m_viewCompLayerPresentFlag[ getVoiInVps(i) ][d]; }
-  Bool    getViewCompLayerId          (Int i, Bool d ) const                    { return  m_viewCompLayerId         [ getVoiInVps(i) ][d]; }
+  Int     getViewCompLayerId          (Int i, Bool d ) const                    { return  m_viewCompLayerId         [ getVoiInVps(i) ][d]; }
 #endif
   Bool    getDependencyFlag( Int i, Int j ) const                               { return m_dependencyFlag[i][j]; }
   Int     getNumDirectRefLayers( Int layerIdInNuh ) const                       { return m_numDirectRefLayers[ layerIdInNuh ];  };                               
@@ -1351,11 +1351,18 @@ public:
   Int     getNumOutputLayerSets()                     const; 
 
   Bool    isOutputLayer( Int outLayerSetIdx, Int layerIdInNuh )  const;    
+  Bool    isIndependendNonBaseLayer    ( Int layerIdInNuh )      const    {       return (layerIdInNuh > 0) && getNumRefLayers( layerIdInNuh ) == 0 ; };
+#if NH_3D
+  Bool    isFirstDepthLayer            ( Int layerIdInNuh )      const;
+#endif
+
   Void    deriveLayerSetLayerIdList();
 
   Int     olsIdxToLsIdx( Int i )                                       const    { return ( i < getNumLayerSets() ) ? i  : getLayerSetIdxForOlsMinus1( i ) + 1 ; };
+
   Void    initTargetLayerIdLists  ( );
   Void    deriveTargetLayerIdList ( Int i );
+  
   std::vector<Int> getTargetDecLayerIdList( Int targetDecLayerSetIdx ) const     { return m_targetDecLayerIdLists[targetDecLayerSetIdx]; }; 
   std::vector<Int> getTargetOptLayerIdList( Int targetOptLayerSetIdx ) const     { return m_targetOptLayerIdLists[targetOptLayerSetIdx]; }; 
 
@@ -1376,10 +1383,12 @@ public:
 
   // helpers
   Void    printPTL()                                                   const;
+  Void    printRepFormat()                                             const;
   Void    printLayerDependencies()                                     const;
   Void    printScalabilityId()                                         const;
   Void    printLayerSets()                                             const;
 
+  IntAry1d  getLayersOfVpsPtl( Int idxOfVpsPtl )                       const;
 
   /// VPS EXTENSION 2 SYNTAX ELEMENTS
   Int     getDepthId                   ( Int layerIdInNuh)             const    { return getScalabilityId( getLayerIdInVps(layerIdInNuh), DEPTH_ID ); }
@@ -1426,12 +1435,12 @@ public:
   const IntAry1d& getInvCodedOffset    ( Int viewIndex )               const    { return m_aaaiCodedOffset[viewIndex][1];   }
 #endif
 
-  template <typename T, typename S, typename U> Void xPrintArray( const TChar* name, Int numElemDim1, U idx, S numElemDim2, T vec, Bool printNumber, Bool printIdx = true ) const
+  template <typename T, typename S, typename U> Void xPrintArray( const TChar* name, Int numElemDim1, U idx, S numElemDim2, T vec, Bool printNumber, Bool printIdx = true, Int elemDist = 3 ) const
   {
     std::cout << std::endl; 
     for (Int j = 0; j < numElemDim1; j++ )
     { 
-      std::cout << std::right << std::setw(27) << name; 
+      std::cout << std::right << std::setw(40) << name; 
       if (printIdx)
       {
         std::cout << "[" << std::right << std::setw(3) << idx[ j ] << "]" ; 
@@ -1453,24 +1462,25 @@ public:
       std::cout << ":";
       for (Int i = 0; i < numElemDim2[j]; i++)
       {
-        std::cout << std::right << std::setw(3) << vec[j][i];
+        std::cout << std::right << std::setw(elemDist) << vec[j][i];
       }   
       std::cout << std::endl; 
     }
   }
 
-  template <typename T> Void xPrintArray( const char* name, Int numElem, T vec, Bool printNumber  )  const
+  template <typename T> Void xPrintArray( const char* name, Int numElem, T vec, Bool printNumber, Int elemDist = 3  )  const
   {
     std::vector<Int> numElemDim2(1, numElem);    
     std::vector<T>   vec2       (1,  vec    );
     std::vector<Int> idx2       (0); 
-    xPrintArray( name, 1, idx2, numElemDim2, vec2, printNumber, false );
+    xPrintArray( name, 1, idx2, numElemDim2, vec2, printNumber, false, elemDist );
   }
 
 #endif
+
 };
 
-#if NH_3D_DLT
+#if NH_3D
 class TComDLT
 {
 private:
@@ -1490,7 +1500,7 @@ private:
   Int               m_iDepthIdxToLayerId          [ MAX_NUM_LAYERS ];
 
 public:
-  TComDLT();
+  TComDLT( );
   ~TComDLT();
   
   Int     getDepthIdxToLayerId(Int depthIdx) const        { return m_iDepthIdxToLayerId[depthIdx]; }
@@ -1810,20 +1820,20 @@ public:
   {
     for (Int d = 0; d < 2; d++)
     {
-      m_ivDiMcEnabledFlag          [d] = false; 
-      m_ivMvScalEnabledFlag       [d] = false; 
-      m_log2IvmcSubPbSizeMinus3   [d] = 3; 
-      m_ivResPredEnabledFlag         [d] = false; 
-      m_depthRefEnabledFlag   [d] = false; 
-      m_vspMcEnabledFlag [d] = false; 
-      m_dbbpEnabledFlag [d] = false; 
-      m_texMcEnabledFlag               [d] = false; 
-      m_log2TexmcSubPbSizeMinus3[d] = 3; 
-      m_intraContourEnabledFlag      [d] = false; 
+      m_ivDiMcEnabledFlag               [d] = false; 
+      m_ivMvScalEnabledFlag             [d] = false; 
+      m_log2IvmcSubPbSizeMinus3         [d] = 3; 
+      m_ivResPredEnabledFlag            [d] = false; 
+      m_depthRefEnabledFlag             [d] = false; 
+      m_vspMcEnabledFlag                [d] = false; 
+      m_dbbpEnabledFlag                 [d] = false; 
+      m_texMcEnabledFlag                [d] = false; 
+      m_log2TexmcSubPbSizeMinus3        [d] = 3; 
+      m_intraContourEnabledFlag         [d] = false; 
       m_intraDcOnlyWedgeEnabledFlag     [d] = false; 
-      m_cqtCuPartPredEnabledFlag            [d] = false; 
+      m_cqtCuPartPredEnabledFlag        [d] = false; 
       m_interDcOnlyEnabledFlag          [d] = false; 
-      m_skipIntraEnabledFlag    [d] = false;   
+      m_skipIntraEnabledFlag            [d] = false;   
     }
   }
 
@@ -1916,7 +1926,7 @@ private:
   std::vector<TComStRefPicSet> m_stRefPicSets; 
 #endif
   Bool             m_bLongTermRefsPresent;
-  Bool             m_TMVPFlagsPresent;
+  Bool             m_SPSTemporalMVPEnabledFlag;
   Int              m_numReorderPics[MAX_TLAYER];
 
   // Tool list
@@ -1973,7 +1983,7 @@ private:
 #if O0043_BEST_EFFORT_DECODING
   UInt             m_forceDecodeBitDepth; // 0 = do not force the decoder's bit depth, other = force the decoder's bit depth to this value (best effort decoding)
 #endif
-#if NH_MV
+#if NH_MV  
   TComVPS*         m_pcVPS; 
   // SPS           
   Int              m_spsMaxSubLayersMinus1;
@@ -2000,6 +2010,7 @@ private:
 #endif             
 #if NH_MV           
   Int              m_layerId; 
+  TComRepFormat*   m_inferredRepFormat;
 #endif
 
 public:
@@ -2024,6 +2035,7 @@ public:
   Void                   setPicWidthInLumaSamples( UInt u )                                              { m_picWidthInLumaSamples = u;                                         }
   UInt                   getPicWidthInLumaSamples() const                                                { return  m_picWidthInLumaSamples;                                     }
   Void                   setPicHeightInLumaSamples( UInt u )                                             { m_picHeightInLumaSamples = u;                                        }
+  
   UInt                   getPicHeightInLumaSamples() const                                               { return  m_picHeightInLumaSamples;                                    }
 
   Window&                getConformanceWindow()                                                          { return  m_conformanceWindow;                                         }
@@ -2091,10 +2103,10 @@ public:
   Bool                   getLongTermRefsPresent() const                                                  { return m_bLongTermRefsPresent;                                       }
   Void                   setLongTermRefsPresent(Bool b)                                                  { m_bLongTermRefsPresent=b;                                            }
 #endif
-  Bool                   getTMVPFlagsPresent() const                                                     { return m_TMVPFlagsPresent;                                           }
-  Void                   setTMVPFlagsPresent(Bool b)                                                     { m_TMVPFlagsPresent=b;                                                }
+  Bool                   getSPSTemporalMVPEnabledFlag() const                                            { return m_SPSTemporalMVPEnabledFlag;                                  }
+  Void                   setSPSTemporalMVPEnabledFlag(Bool b)                                            { m_SPSTemporalMVPEnabledFlag=b;                                       }
 #if NH_MV
-  Bool                   getSpsTemporalMvpEnabledFlag() const                                            { return m_TMVPFlagsPresent;                                           }
+  Bool                   getSpsTemporalMvpEnabledFlag() const                                            { return m_SPSTemporalMVPEnabledFlag;                                           }
 #endif
   // physical transform
   Void                   setMaxTrSize( UInt u )                                                          { m_uiMaxTrSize = u;                                                   }
@@ -2102,6 +2114,7 @@ public:
 
   // Bit-depth
   Int                    getBitDepth(ChannelType type) const                                             { return m_bitDepths.recon[type];                                      }
+
   Void                   setBitDepth(ChannelType type, Int u )                                           { m_bitDepths.recon[type] = u;                                         }
 #if O0043_BEST_EFFORT_DECODING
   Int                    getStreamBitDepth(ChannelType type) const                                       { return m_bitDepths.stream[type];                                     }
@@ -2218,7 +2231,7 @@ public:
                         
   // Inference          
                         
-  Void                   inferRepFormat( TComVPS* vps, Int layerIdCurr, Bool encoder );
+  Void                   inferRepFormat  ( TComVPS* vps, Int layerIdCurr, Bool alreadySet );
   Void                   inferScalingList( const TComSPS* spsSrc );
                         
   // others             
@@ -2357,7 +2370,7 @@ private:
   Bool             m_bUseWeightPred;                    //!< Use of Weighting Prediction (P_SLICE)
   Bool             m_useWeightedBiPred;                 //!< Use of Weighting Bi-Prediction (B_SLICE)
   Bool             m_OutputFlagPresentFlag;             //!< Indicates the presence of output_flag in slice header
-  Bool             m_TransquantBypassEnableFlag;        //!< Indicates presence of cu_transquant_bypass_flag in CUs.
+  Bool             m_TransquantBypassEnabledFlag;       //!< Indicates presence of cu_transquant_bypass_flag in CUs.
   Bool             m_useTransformSkip;
   Bool             m_dependentSliceSegmentsEnabledFlag; //!< Indicates the presence of dependent slices
   Bool             m_tilesEnabledFlag;                  //!< Indicates the presence of tiles
@@ -2370,7 +2383,7 @@ private:
   std::vector<Int> m_tileColumnWidth;
   std::vector<Int> m_tileRowHeight;
 
-  Bool             m_signHideFlag;
+  Bool             m_signDataHidingEnabledFlag;
 
   Bool             m_cabacInitPresentFlag;
 
@@ -2378,7 +2391,7 @@ private:
   Bool             m_loopFilterAcrossSlicesEnabledFlag;
   Bool             m_deblockingFilterControlPresentFlag;
   Bool             m_deblockingFilterOverrideEnabledFlag;
-  Bool             m_picDisableDeblockingFilterFlag;
+  Bool             m_ppsDeblockingFilterDisabledFlag;
   Int              m_deblockingFilterBetaOffsetDiv2;    //< beta offset for deblocking filter
   Int              m_deblockingFilterTcOffsetDiv2;      //< tc offset for deblocking filter
   Bool             m_scalingListPresentFlag;
@@ -2402,7 +2415,7 @@ private:
   Bool             m_pocResetInfoPresentFlag;
 #endif
 
-#if NH_3D_DLT
+#if NH_3D
   TComDLT                m_cDLT;
 #endif
 
@@ -2427,7 +2440,7 @@ public:
   Void                   setMaxCuDQPDepth( UInt u )                                       { m_uiMaxCuDQPDepth = u;                        }
   UInt                   getMaxCuDQPDepth() const                                         { return m_uiMaxCuDQPDepth;                     }
 
-#if NH_3D_DLT
+#if NH_3D
   Void                   setDLT( TComDLT cDLT )                                           { m_cDLT = cDLT;                                }
   const TComDLT*         getDLT() const                                                   { return &m_cDLT;                               }
   TComDLT*               getDLT()                                                         { return &m_cDLT;                               }
@@ -2466,8 +2479,8 @@ public:
 
   Void                   setOutputFlagPresentFlag( Bool b )                               { m_OutputFlagPresentFlag = b;                  }
   Bool                   getOutputFlagPresentFlag() const                                 { return m_OutputFlagPresentFlag;               }
-  Void                   setTransquantBypassEnableFlag( Bool b )                          { m_TransquantBypassEnableFlag = b;             }
-  Bool                   getTransquantBypassEnableFlag() const                            { return m_TransquantBypassEnableFlag;          }
+  Void                   setTransquantBypassEnabledFlag( Bool b )                         { m_TransquantBypassEnabledFlag = b;            }
+  Bool                   getTransquantBypassEnabledFlag() const                           { return m_TransquantBypassEnabledFlag;         }
 
   Bool                   getUseTransformSkip() const                                      { return m_useTransformSkip;                    }
   Void                   setUseTransformSkip( Bool b )                                    { m_useTransformSkip  = b;                      }
@@ -2492,8 +2505,8 @@ public:
   Void                   setTileRowHeight(const std::vector<Int>& rowHeight)              { m_tileRowHeight = rowHeight;                  }
   UInt                   getTileRowHeight(UInt rowIdx) const                              { return m_tileRowHeight[rowIdx];               }
 
-  Void                   setSignHideFlag( Bool signHideFlag )                             { m_signHideFlag = signHideFlag;                }
-  Bool                   getSignHideFlag() const                                          { return m_signHideFlag;                        }
+  Void                   setSignDataHidingEnabledFlag( Bool b )                           { m_signDataHidingEnabledFlag = b;              }
+  Bool                   getSignDataHidingEnabledFlag() const                             { return m_signDataHidingEnabledFlag;           }
 
   Void                   setCabacInitPresentFlag( Bool flag )                             { m_cabacInitPresentFlag = flag;                }
   Bool                   getCabacInitPresentFlag() const                                  { return m_cabacInitPresentFlag;                }
@@ -2501,8 +2514,8 @@ public:
   Bool                   getDeblockingFilterControlPresentFlag() const                    { return m_deblockingFilterControlPresentFlag;  }
   Void                   setDeblockingFilterOverrideEnabledFlag( Bool val )               { m_deblockingFilterOverrideEnabledFlag = val;  }
   Bool                   getDeblockingFilterOverrideEnabledFlag() const                   { return m_deblockingFilterOverrideEnabledFlag; }
-  Void                   setPicDisableDeblockingFilterFlag(Bool val)                      { m_picDisableDeblockingFilterFlag = val;       } //!< set offset for deblocking filter disabled
-  Bool                   getPicDisableDeblockingFilterFlag() const                        { return m_picDisableDeblockingFilterFlag;      } //!< get offset for deblocking filter disabled
+  Void                   setPPSDeblockingFilterDisabledFlag(Bool val)                     { m_ppsDeblockingFilterDisabledFlag = val;      } //!< set offset for deblocking filter disabled
+  Bool                   getPPSDeblockingFilterDisabledFlag() const                       { return m_ppsDeblockingFilterDisabledFlag;     } //!< get offset for deblocking filter disabled
   Void                   setDeblockingFilterBetaOffsetDiv2(Int val)                       { m_deblockingFilterBetaOffsetDiv2 = val;       } //!< set beta offset for deblocking filter
   Int                    getDeblockingFilterBetaOffsetDiv2() const                        { return m_deblockingFilterBetaOffsetDiv2;      } //!< get beta offset for deblocking filter
   Void                   setDeblockingFilterTcOffsetDiv2(Int val)                         { m_deblockingFilterTcOffsetDiv2 = val;         } //!< set tc offset for deblocking filter
@@ -2725,48 +2738,32 @@ private:
   Bool       m_pocMsbCycleValPresentFlag;
   Int        m_pocMsbCycleVal;
   Bool       m_pocMsbValRequiredFlag;
+#endif
 
 #if NH_3D
   IntAry2d   m_aaiCodedScale ;
   IntAry2d   m_aaiCodedOffset;
-#endif
-#if NH_3D_TMVP
+
   Int        m_aiAlterRefIdx   [2]; 
-#endif
-#if NH_3D_ARP
   Bool       m_arpRefPicAvailable[2][MAX_NUM_LAYERS];
   TComList<TComPic*> * m_pBaseViewRefPicList[MAX_NUM_LAYERS];
   UInt        m_nARPStepNum; 
   Int         m_aiFirstTRefIdx    [2];   
-#endif
-#if NH_3D
   std::vector<Int> m_pocsInCurrRPSs; 
-#endif
-#if NH_3D_IC
   Bool       m_bApplyIC;
   Bool       m_icSkipParseFlag;
-#endif
-#if NH_3D
   std::vector<Int> m_inCmpRefViewIdcs;
   Bool       m_inCmpPredAvailFlag; 
   Bool       m_inCmpPredFlag; 
   Bool       m_cpAvailableFlag; 
   Int        m_numViews; 
-#endif
-#if NH_3D_QTL
   TComPic*   m_ivPicsCurrPoc [2][MAX_NUM_LAYERS];  
-#endif
-#if NH_3D
   Int**      m_depthToDisparityB; 
   Int**      m_depthToDisparityF; 
   Bool       m_bApplyDIS;
-#endif
-#endif
-#if NH_3D_IC
   Int*       m_aICEnableCandidate;
   Int*       m_aICEnableNum;
-#endif       
-#if NH_3D   
+
   Int        m_iDefaultRefViewIdx;
   Bool       m_bDefaultRefViewIdxAvailableFlag;
              
@@ -2843,6 +2840,7 @@ public:
 
   Int                         getNumRefIdx( RefPicList e ) const                     { return m_aiNumRefIdx[e];                                      }
   TComPic*                    getPic()                                               { return m_pcPic;                                               }
+  const TComPic*              getPic() const                                         { return m_pcPic;                                               }
   TComPic*                    getRefPic( RefPicList e, Int iRefIdx)                  { return m_apcRefPicList[e][iRefIdx];                           }
   const TComPic*              getRefPic( RefPicList e, Int iRefIdx) const            { return m_apcRefPicList[e][iRefIdx];                           }
   Int                         getRefPOC( RefPicList e, Int iRefIdx) const            { return m_aiRefPOCList[e][iRefIdx];                            }
@@ -2854,20 +2852,15 @@ public:
   Int                         getInCmpRefViewIdcs( Int i )             const         { return m_inCmpRefViewIdcs  [i];                               }
   Int                         getNumCurCmpLIds( )                      const         { return (Int) m_inCmpRefViewIdcs.size();                       }
   TComPic*                    getIvPic( Bool depthFlag, Int viewIndex) const         { return  m_ivPicsCurrPoc[ depthFlag ? 1 : 0 ][ viewIndex ];    }
-#endif
-#if NH_3D_QTL
   TComPic*                    getTexturePic       ()                                 { return  m_ivPicsCurrPoc[0][ m_viewIndex ];                    }
 
-#endif                            
-#if NH_3D_IC                                                                                                                                          
   Void                        setApplyIC( Bool b )                                   { m_bApplyIC = b;                                               }
   Bool                        getApplyIC()                                           { return m_bApplyIC;                                            }
   Void                        xSetApplyIC();                                                                                                         
   Void                        xSetApplyIC(Bool bUseLowLatencyICEnc);                                                                                 
   Void                        setIcSkipParseFlag( Bool b )                           { m_icSkipParseFlag = b;                                        }
   Bool                        getIcSkipParseFlag()                                   { return m_icSkipParseFlag;                                     }
-#endif                                                                                                                                               
-#if NH_3D_ARP                                                                                                                                         
+
   Void                        setBaseViewRefPicList( TComList<TComPic*> *pListPic, Int iViewIdx )      { m_pBaseViewRefPicList[iViewIdx] = pListPic; }                  
   Void                        setARPStepNum( TComPicLists*ivPicLists );                                                                              
   Void                        setPocsInCurrRPSs( );
@@ -3154,18 +3147,14 @@ public:
 
 
 #if NH_3D
-#if NH_3D_TMVP
   Void                        generateAlterRefforTMVP ();   
   Void                        setAlterRefIdx          ( RefPicList e, Int i )        { m_aiAlterRefIdx[e]    = i;                                    }
   Int                         getAlterRefIdx          ( RefPicList e )               { return  m_aiAlterRefIdx[e];                                   }
-#endif                                                                                                                                               
-#if NH_3D_ARP                                                                                                                                         
   Int                         getFirstTRefIdx        ( RefPicList e )                { return  m_aiFirstTRefIdx[e];                                  }
   Void                        setFirstTRefIdx        ( RefPicList e, Int i )         { m_aiFirstTRefIdx[e]    = i;                                   }
 
   Bool                        getArpRefPicAvailable  ( RefPicList e, Int viewIdx)    { return m_arpRefPicAvailable[e][getVPS()->getLayerIdInNuh(viewIdx, false, 0 )]; }
   IntAry1d                    getPocsInCurrRPSs()                                    { return m_pocsInCurrRPSs;                                      } 
-#endif                        
 #endif
 #if NH_3D_VSO || NH_3D
   Void                        setIsDepth            ( Bool isDepth )                 { m_isDepth = isDepth;                                          }
@@ -3191,16 +3180,13 @@ public:
   Void                        setCpInvOff( Int j, Int  val )                         { m_aaiCodedOffset[1][j] = val;                                 }
   Int                         getCpInvOff( Int j )                                   { return m_aaiCodedOffset[1][j];                                }
                                                                                                                                                         
-#endif
-#if NH_3D_QTL
   Void                        setIvPicLists( TComPicLists* m_ivPicLists );                                                                              
-#endif
-#if NH_3D
+
   Void                        setDepthToDisparityLUTs();                                                                                                
                                                                                                                                                         
   Int*                        getDepthToDisparityB( Int refViewIdx )                 { return m_depthToDisparityB[ getVPS()->getVoiInVps( refViewIdx) ];}
   Int*                        getDepthToDisparityF( Int refViewIdx )                 { return m_depthToDisparityF[ getVPS()->getVoiInVps( refViewIdx) ];}
-#if NH_3D_IC                                                                                                                                             
+
   Void                        setICEnableCandidate( Int* icEnableCandidate)          { m_aICEnableCandidate = icEnableCandidate;                     }
   Void                        setICEnableNum( Int* icEnableNum)                      { m_aICEnableNum = icEnableNum;                                 }
   Void                        setICEnableCandidate( UInt layer, Int value)           { m_aICEnableCandidate[ layer ] = value;                        }
@@ -3208,7 +3194,6 @@ public:
                                                                                                                                                      
   Int                         getICEnableCandidate( Int layer)                       { return  m_aICEnableCandidate[ layer ];                        }
   Int                         getICEnableNum( Int layer)                             { return m_aICEnableNum[ layer ];                               }
-#endif
 #endif
 // Additional slice header syntax elements
 
@@ -3334,14 +3319,13 @@ public:
 
   Int                         getMpiSubPbSize           ( )                          { return m_mpiSubPbSize           ;                             };
   Int                         getSubPbSize              ( )                          { return m_subPbSize              ;                             };
-#if NH_3D_NBDV
+
   Int                         getDefaultRefViewIdx()                                 { return m_iDefaultRefViewIdx;                                  }
   Void                        setDefaultRefViewIdx(Int iViewIdx)                     { m_iDefaultRefViewIdx = iViewIdx;                              }
 
   Bool                        getDefaultRefViewIdxAvailableFlag()                    { return m_bDefaultRefViewIdxAvailableFlag;                     }
   Void                        setDefaultRefViewIdxAvailableFlag(Bool bViewIdx)       { m_bDefaultRefViewIdxAvailableFlag = bViewIdx;                 }
   Void                        setDefaultRefView( );
-#endif
 #endif
 #if NH_MV
  TComPic*                     getRefPicSetInterLayer( Int setIdc, Int i ) const; 
@@ -3363,7 +3347,7 @@ protected:
 };// END CLASS DEFINITION TComSlice
 
 
-Void calculateParameterSetChangedFlag(Bool &bChanged, const std::vector<UChar> *pOldData, const std::vector<UChar> &newData);
+Void calculateParameterSetChangedFlag(Bool &bChanged, const std::vector<UChar> *pOldData, const std::vector<UChar> *pNewData);
 
 template <class T> class ParameterSetMap
 {
@@ -3389,7 +3373,20 @@ public:
     }
   }
 
-  Void storePS(Int psId, T *ps, const std::vector<UChar> &naluData)
+  T *allocatePS(const Int psId)
+  {
+    assert ( psId < m_maxId );
+    if ( m_paramsetMap.find(psId) == m_paramsetMap.end() )
+    {
+      m_paramsetMap[psId].bChanged = true;
+      m_paramsetMap[psId].pNaluData=0;
+      m_paramsetMap[psId].parameterSet = new T;
+      setID(m_paramsetMap[psId].parameterSet, psId);
+    }
+    return m_paramsetMap[psId].parameterSet;
+  }
+
+  Void storePS(Int psId, T *ps, const std::vector<UChar> *pNaluData)
   {
     assert ( psId < m_maxId );
     if ( m_paramsetMap.find(psId) != m_paramsetMap.end() )
@@ -3397,7 +3394,7 @@ public:
       MapData<T> &mapData=m_paramsetMap[psId];
 
       // work out changed flag
-      calculateParameterSetChangedFlag(mapData.bChanged, mapData.pNaluData, naluData);
+      calculateParameterSetChangedFlag(mapData.bChanged, mapData.pNaluData, pNaluData);
       delete m_paramsetMap[psId].pNaluData;
       delete m_paramsetMap[psId].parameterSet;
 
@@ -3408,8 +3405,23 @@ public:
       m_paramsetMap[psId].parameterSet = ps;
       m_paramsetMap[psId].bChanged = false;
     }
+    if (pNaluData != 0)
+    {
       m_paramsetMap[psId].pNaluData=new std::vector<UChar>;
-    *(m_paramsetMap[psId].pNaluData) = naluData;
+      *(m_paramsetMap[psId].pNaluData) = *pNaluData;
+    }
+    else
+    {
+      m_paramsetMap[psId].pNaluData=0;
+    }
+  }
+
+  Void setChangedFlag(Int psId, Bool bChanged=true)
+  {
+    if ( m_paramsetMap.find(psId) != m_paramsetMap.end() )
+    {
+      m_paramsetMap[psId].bChanged=bChanged;
+    }
   }
 
   Void clearChangedFlag(Int psId)
@@ -3450,6 +3462,8 @@ public:
 private:
   std::map<Int,MapData<T> > m_paramsetMap;
   Int                       m_maxId;
+
+  static Void setID(T* parameterSet, const Int psId);
 };
 
 class ParameterSetManager
@@ -3459,7 +3473,7 @@ public:
   virtual        ~ParameterSetManager();
 
   //! store sequence parameter set and take ownership of it
-  Void           storeVPS(TComVPS *vps, const std::vector<UChar> &naluData) { m_vpsMap.storePS( vps->getVPSId(), vps, naluData); };
+  Void           storeVPS(TComVPS *vps, const std::vector<UChar> &naluData) { m_vpsMap.storePS( vps->getVPSId(), vps, &naluData); };
   //! get pointer to existing video parameter set
   TComVPS*       getVPS(Int vpsId)                                           { return m_vpsMap.getPS(vpsId); };
   Bool           getVPSChangedFlag(Int vpsId) const                          { return m_vpsMap.getChangedFlag(vpsId); }
@@ -3467,7 +3481,7 @@ public:
   TComVPS*       getFirstVPS()                                               { return m_vpsMap.getFirstPS(); };
 
   //! store sequence parameter set and take ownership of it
-  Void           storeSPS(TComSPS *sps, const std::vector<UChar> &naluData) { m_spsMap.storePS( sps->getSPSId(), sps, naluData); };
+  Void           storeSPS(TComSPS *sps, const std::vector<UChar> &naluData) { m_spsMap.storePS( sps->getSPSId(), sps, &naluData); };
   //! get pointer to existing sequence parameter set
   TComSPS*       getSPS(Int spsId)                                           { return m_spsMap.getPS(spsId); };
   Bool           getSPSChangedFlag(Int spsId) const                          { return m_spsMap.getChangedFlag(spsId); }
@@ -3475,7 +3489,7 @@ public:
   TComSPS*       getFirstSPS()                                               { return m_spsMap.getFirstPS(); };
 
   //! store picture parameter set and take ownership of it
-  Void           storePPS(TComPPS *pps, const std::vector<UChar> &naluData) { m_ppsMap.storePS( pps->getPPSId(), pps, naluData); };
+  Void           storePPS(TComPPS *pps, const std::vector<UChar> &naluData) { m_ppsMap.storePS( pps->getPPSId(), pps, &naluData); };
   //! get pointer to existing picture parameter set
   TComPPS*       getPPS(Int ppsId)                                           { return m_ppsMap.getPS(ppsId); };
   Bool           getPPSChangedFlag(Int ppsId) const                          { return m_ppsMap.getChangedFlag(ppsId); }
@@ -3501,15 +3515,28 @@ public:
   const TComVPS* getActiveVPS()const { return m_vpsMap.getPS(m_activeVPSId); };
 
 #if NH_MV  
-  const TComSPS* getActiveSPS( Int layer )const { return m_spsMap.getPS(m_activeSPSId[layer]); };
+  const TComSPS* getActiveSPS( Int layer )const { return m_spsActiveForLayer.getPS(layer); };
 #else  
   const TComSPS* getActiveSPS()const { return m_spsMap.getPS(m_activeSPSId); };
 #endif
 
+#if NH_MV
+  Void          setSpsActiveForLayer( Int layer, TComSPS*& ps  )
+  {
+    TComSPS* psCopy = m_spsActiveForLayer.allocatePS( layer );
+    (*psCopy) = (*ps);
+    ps = psCopy;
+  }
+#endif
 protected:
   ParameterSetMap<TComVPS> m_vpsMap;
   ParameterSetMap<TComSPS> m_spsMap;
   ParameterSetMap<TComPPS> m_ppsMap;
+
+#if NH_MV
+  // As several SPS syntax elements be might inferred depending for the current layer, copies are stored for each layer  
+  ParameterSetMap<TComSPS> m_spsActiveForLayer;  
+#endif
 
   Int m_activeVPSId; // -1 for nothing active
 #if NH_MV  

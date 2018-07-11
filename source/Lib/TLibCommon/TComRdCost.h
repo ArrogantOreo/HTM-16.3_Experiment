@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -89,10 +89,8 @@ public:
   Pel*  pVirOrg;
   Int   iStrideVir;
 #endif
-#if NH_3D_IC
+#if NH_3D
   Bool  bUseIC;
-#endif
-#if NH_3D_SDC_INTER
   Bool  bUseSDCMRSAD;
 #endif
   Int   iRows;
@@ -135,7 +133,7 @@ public:
     pVirOrg = NULL;
     iStrideVir = 0;
 #endif
-#if NH_3D_SDC_INTER
+#if NH_3D
     bUseSDCMRSAD = false;
 #endif
   }
@@ -164,7 +162,7 @@ private:
   TComMv                  m_mvPredictor;
   Double                  m_motionLambda;
   Int                     m_iCostScale;
-#if NH_3D_DBBP
+#if NH_3D
   Bool                    m_bUseMask;
 #endif
 
@@ -203,13 +201,13 @@ public:
   Void    setDistParam( const TComPattern* const pcPatternKey, const Pel* piRefY, Int iRefStride, Int iStep, DistParam& rcDistParam, Bool bHADME=false );
   Void    setDistParam( DistParam& rcDP, Int bitDepth, const Pel* p1, Int iStride1, const Pel* p2, Int iStride2, Int iWidth, Int iHeight, Bool bHadamard = false );
 
-#if NH_3D_DBBP
+#if NH_3D
   Void    setUseMask(Bool b) { m_bUseMask = b; }
 #endif
 
   Distortion calcHAD(Int bitDepth, const Pel* pi0, Int iStride0, const Pel* pi1, Int iStride1, Int iWidth, Int iHeight );
 
-#if NH_3D_ENC_DEPTH
+#if NH_3D
   UInt    calcVAR(Pel* pi0, Int stride, Int width, Int height, Int cuDepth, UInt maxCuWidth );
 #endif  
 
@@ -241,7 +239,7 @@ private:
   static Distortion xGetSSE32         ( DistParam* pcDtParam );
   static Distortion xGetSSE64         ( DistParam* pcDtParam );
   static Distortion xGetSSE16N        ( DistParam* pcDtParam );
-#if NH_3D_IC || NH_3D_SDC_INTER
+#if NH_3D
   static UInt xGetSADic         ( DistParam* pcDtParam );
   static UInt xGetSAD4ic        ( DistParam* pcDtParam );
   static UInt xGetSAD8ic        ( DistParam* pcDtParam );
@@ -268,7 +266,7 @@ private:
   static UInt xGetVSD16N        ( DistParam* pcDtParam );
 #endif
 
-#if NH_3D_IC || NH_3D_SDC_INTER
+#if NH_3D
   static UInt xGetSAD12ic       ( DistParam* pcDtParam );
   static UInt xGetSAD24ic       ( DistParam* pcDtParam );
   static UInt xGetSAD48ic       ( DistParam* pcDtParam );
@@ -279,15 +277,19 @@ private:
   static Distortion xGetSAD48         ( DistParam* pcDtParam );
 
 
-#if NH_3D_IC || NH_3D_SDC_INTER
+#if NH_3D
   static UInt xGetHADsic          ( DistParam* pcDtParam );
 #endif
 
   static Distortion xGetHADs          ( DistParam* pcDtParam );
   static Distortion xCalcHADs2x2      ( const Pel *piOrg, const Pel *piCurr, Int iStrideOrg, Int iStrideCur, Int iStep );
   static Distortion xCalcHADs4x4      ( const Pel *piOrg, const Pel *piCurr, Int iStrideOrg, Int iStrideCur, Int iStep );
-  static Distortion xCalcHADs8x8      ( const Pel *piOrg, const Pel *piCurr, Int iStrideOrg, Int iStrideCur, Int iStep );
-#if NH_3D_DBBP
+  static Distortion xCalcHADs8x8      ( const Pel *piOrg, const Pel *piCurr, Int iStrideOrg, Int iStrideCur, Int iStep
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+                                      , Int bitDepth
+#endif
+                                      );
+#if NH_3D
   static UInt xGetMaskedSSE     ( DistParam* pcDtParam );
   static UInt xGetMaskedSAD     ( DistParam* pcDtParam );
   static UInt xGetMaskedVSD     ( DistParam* pcDtParam );

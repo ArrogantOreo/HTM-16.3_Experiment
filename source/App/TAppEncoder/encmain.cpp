@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -56,7 +56,12 @@ int main(int argc, char* argv[])
   // print information
   fprintf( stdout, "\n" );
 #if NH_MV
-  fprintf( stdout, "3D-HTM Software: Encoder Version [%s] based on HM Version [%s]", NV_VERSION, HM_VERSION );  
+#if NH_3D
+  const char* hevcExt = "3D";
+#else
+  const char* hevcExt = "MV";
+#endif
+  fprintf( stdout, "HTM Software: Encoder Version [%s][%s] based on HM Version [%s]", NV_VERSION, hevcExt , HM_VERSION);  
 #else
   fprintf( stdout, "HM software: Encoder Version [%s] (including RExt)", NV_VERSION );
 #endif
@@ -64,7 +69,9 @@ int main(int argc, char* argv[])
   fprintf( stdout, NVM_COMPILEDBY );
   fprintf( stdout, NVM_BITS );
   fprintf( stdout, "\n\n" );
-
+#if NH_MV
+  fprintf( stdout, "Use the HEVC_EXT define to select between MV- and 3D-HEVC. \n\n" );  
+#endif
   // create application encoder class
   cTAppEncTop.create();
 

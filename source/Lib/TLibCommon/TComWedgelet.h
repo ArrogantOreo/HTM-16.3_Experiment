@@ -42,7 +42,7 @@
 
 #include <vector>
 
-#if NH_3D_DMM
+#if NH_3D
 #define DMM_OFFSET     (NUM_INTRA_MODE+1) // offset for DMM and RBC mode numbers
 #define DMM_MIN_SIZE                   4  // min. block size for DMM and RBC modes
 #define DMM_MAX_SIZE                  32  // max. block size for DMM and RBC modes
@@ -181,6 +181,6 @@ public:
 
 // type definition wedgelet node list
 typedef std::vector<TComWedgeNode> WedgeNodeList;
-#endif //NH_3D_DMM
+#endif //NH_3D
 
 #endif // __TCOMWEDGELET__

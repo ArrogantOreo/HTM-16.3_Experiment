@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -92,7 +92,7 @@ Void TComPicYuv::createWithoutCUInfo ( const Int picWidth,                 ///< 
   m_picWidth          = picWidth;
   m_picHeight         = picHeight;
 
-#if NH_3D_IV_MERGE
+#if NH_3D
   m_iCuWidth        = maxCUWidth;
   m_iCuHeight       = maxCUHeight;
 
@@ -140,7 +140,7 @@ Void TComPicYuv::create ( const Int picWidth,                 ///< picture width
 {
   createWithoutCUInfo(picWidth, picHeight, chromaFormatIDC, bUseMargin, maxCUWidth, maxCUHeight);
 
-#if NH_3D_IV_MERGE
+#if NH_3D
   m_iBaseUnitWidth  = maxCUWidth  >> maxCUDepth;
   m_iBaseUnitHeight = maxCUHeight >> maxCUDepth;
 #endif
@@ -349,7 +349,7 @@ Void TComPicYuv::dump (const std::string &fileName, const BitDepths &bitDepths, 
 
   fclose(pFile);
 }
-#if NH_3D_IV_MERGE
+#if NH_3D
 Void
 TComPicYuv::getTopLeftSamplePos( Int iCuAddr, Int iAbsZorderIdx, Int& riX, Int& riY )
 {

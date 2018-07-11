@@ -77,7 +77,7 @@ public:
   // Setup 
   virtual Void   setLRView         ( Int iViewPos, Pel** apiCurVideoPel, Int* aiCurVideoStride, Pel* piCurDepthPel, Int iCurDepthStride ) = 0;
   virtual Void   setupPart         ( UInt uiHorOffset,       Int iUsedHeight ) = 0;
-#if RM_FIX_SETUP
+
   virtual Void   setupLut          ( Int** ppiShiftLutLeft, Int** ppiBaseShiftLutLeft, Int** ppiShiftLutRight, Int** ppiBaseShiftLutRight, Int iDistToLeft ) = 0;
   virtual Void   setupRefView      ( TComPicYuv* pcOrgVideo ) = 0;
 
@@ -85,10 +85,6 @@ public:
   virtual Void   setStructSynthViewAsRefView ()                     = 0;
   virtual Void   resetStructError            ()                     = 0;
   virtual Void   setLimOutStruct             ( Int iSourceViewPos ) = 0; 
-#else
-  virtual Void   setupLutAndRef    ( TComPicYuv* pcOrgVideo, Int** ppiShiftLutLeft, Int** ppiBaseShiftLutLeft, Int** ppiShiftLutRight, Int** ppiBaseShiftLutRight, Int iDistToLeft, Bool bRenderRef ) = 0;
-  virtual Void   setupInitialState ( Int curViewPosInModel ) = 0;
-#endif
 
   // Set Data
 #if H_3D_VSO_EARLY_SKIP
@@ -194,7 +190,7 @@ public:
   // Setup 
   Void   setLRView         ( Int iViewPos, Pel** apiCurVideoPel, Int* aiCurVideoStride, Pel* piCurDepthPel, Int iCurDepthStride );  
   Void   setupPart         ( UInt uiHorOffset,       Int uiUsedHeight ); 
-#if RM_FIX_SETUP
+
   Void   setupLut          (  Int** ppiShiftLutLeft, Int** ppiBaseShiftLutLeft, Int** ppiShiftLutRight, Int** ppiBaseShiftLutRight, Int iDistToLeft);
   Void   setupRefView      ( TComPicYuv* pcOrgVideo );
   
@@ -202,10 +198,6 @@ public:
   Void              setStructSynthViewAsRefView ();
   Void              resetStructError            ();
   Void              setLimOutStruct             ( Int iSourceViewPos ); 
-#else
-  Void   setupLutAndRef    ( TComPicYuv* pcOrgVideo, Int** ppiShiftLutLeft, Int** ppiBaseShiftLutLeft, Int** ppiShiftLutRight, Int** ppiBaseShiftLutRight, Int iDistToLeft, Bool bRenderRef );
-  Void   setupInitialState ( Int curViewPosInModel );
-#endif
 
 
 #if H_3D_VSO_EARLY_SKIP
@@ -228,10 +220,6 @@ public:
   Void   getRefVideo    ( Int iViewPos, TComPicYuv* pcPicYuv );
 
 private:
-
-#if !RM_FIX_SETUP
-   __inline Void  xRenderAll( );
-#endif
 
 
 #if H_3D_VSO_EARLY_SKIP
@@ -309,15 +297,7 @@ private:
 
        
   Void            xSetStructRefView            ();
-#if !RM_FIX_SETUP
-  Void            xResetStructError            ();
-  Void            xSetLimOutStruct             (Int iSourceViewPos ); 
-#endif
-  
   Void            xInitSampleStructs           ();
-#if !RM_FIX_SETUP
-  Void            xSetStructSynthViewAsRefView ();
-#endif
   Void            xCopy2PicYuv                ( Pel** ppiSrcVideoPel, Int* piStrides, TComPicYuv* rpcPicYuvTarget );
 
   template< typename S, typename T> 

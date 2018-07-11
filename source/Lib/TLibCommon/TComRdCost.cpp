@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -40,6 +40,12 @@
 #include <limits>
 #include "TComRom.h"
 #include "TComRdCost.h"
+
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+#include <emmintrin.h>
+#include <xmmintrin.h>
+#endif
+
 #if NH_3D_VSO
 #include "TComDataCU.h"
 #include "TComRectangle.h"
@@ -207,7 +213,7 @@ Void TComRdCost::init()
   // SAIT_VSO_EST_A0033
   m_bUseEstimatedVSD        = false; 
 #endif
-#if NH_3D_DBBP
+#if NH_3D
   m_bUseMask                = false;
 #endif
 
@@ -236,7 +242,7 @@ Void TComRdCost::setDistParam( UInt uiBlkWidth, UInt uiBlkHeight, DFunc eDFunc, 
   rcDistParam.iRows    = uiBlkHeight;
   rcDistParam.DistFunc = m_afpDistortFunc[eDFunc + g_aucConvertToBit[ rcDistParam.iCols ] + 1 ];
 
-#if NH_3D_DBBP
+#if NH_3D
   if( m_bUseMask )
   {
     if( eDFunc >= DF_SSE && eDFunc <= DF_SSE16N )
@@ -297,7 +303,7 @@ Void TComRdCost::setDistParam( const TComPattern* const pcPatternKey, const Pel*
     rcDistParam.DistFunc = m_afpDistortFunc[DF_SAD48];
   }
 
-#if NH_3D_DBBP
+#if NH_3D
   if( m_bUseMask )
   {
     rcDistParam.DistFunc = TComRdCost::xGetMaskedSAD;
@@ -348,7 +354,7 @@ Void TComRdCost::setDistParam( const TComPattern* const pcPatternKey, const Pel*
     rcDistParam.DistFunc = m_afpDistortFunc[DF_HADS + g_aucConvertToBit[ rcDistParam.iCols ] + 1 ];
   }
 
-#if NH_3D_DBBP
+#if NH_3D
   if( m_bUseMask )
   {
     rcDistParam.DistFunc = TComRdCost::xGetMaskedSAD;
@@ -371,7 +377,7 @@ Void TComRdCost::setDistParam( DistParam& rcDP, Int bitDepth, const Pel* p1, Int
   rcDP.bitDepth   = bitDepth;
   rcDP.DistFunc   = m_afpDistortFunc[ ( bHadamard ? DF_HADS : DF_SADS ) + g_aucConvertToBit[ iWidth ] + 1 ];
   rcDP.m_maximumDistortionForEarlyExit = std::numeric_limits<Distortion>::max();
-#if NH_3D_DBBP
+#if NH_3D
   if( m_bUseMask )
   {
     rcDP.DistFunc = TComRdCost::xGetMaskedSAD;
@@ -390,7 +396,11 @@ Distortion TComRdCost::calcHAD( Int bitDepth, const Pel* pi0, Int iStride0, cons
     {
       for ( x=0; x<iWidth; x+= 8 )
       {
-        uiSum += xCalcHADs8x8( &pi0[x], &pi1[x], iStride0, iStride1, 1 );
+        uiSum += xCalcHADs8x8( &pi0[x], &pi1[x], iStride0, iStride1, 1
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+          , bitDepth
+#endif
+          );
       }
       pi0 += iStride0*8;
       pi1 += iStride1*8;
@@ -414,7 +424,7 @@ Distortion TComRdCost::calcHAD( Int bitDepth, const Pel* pi0, Int iStride0, cons
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(bitDepth-8) );
 }
 
-#if NH_3D_ENC_DEPTH
+#if NH_3D
 UInt TComRdCost::calcVAR (Pel* pi0, Int stride, Int width, Int height, Int cuDepth, UInt maxCuWidth)
 { 
   Int temp = 0;
@@ -464,10 +474,8 @@ Distortion TComRdCost::getDistPart( Int bitDepth, const Pel* piCur, Int iCurStri
   cDtParam.compIdx      = MAX_NUM_COMPONENT; // just for assert: to be sure it was set before use
   cDtParam.bitDepth     = bitDepth;
 
-#if NH_3D_IC
+#if NH_3D
   cDtParam.bUseIC       = false;
-#endif
-#if NH_3D_SDC_INTER
   cDtParam.bUseSDCMRSAD = false;
 #endif
 
@@ -480,6 +488,163 @@ Distortion TComRdCost::getDistPart( Int bitDepth, const Pel* piCur, Int iCurStri
     return cDtParam.DistFunc( &cDtParam );
   }
 }
+
+// ====================================================================================================================
+// Distortion functions
+// ====================================================================================================================
+
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+inline Int simdSADLine4n16b( const Pel * piOrg , const Pel * piCur , Int nWidth )
+{
+  // internal bit-depth must be 12-bit or lower
+  assert( !( nWidth & 0x03 ) );
+  __m128i org , cur , abs , sum;
+  sum = _mm_setzero_si128();
+  for( Int n = 0 ; n < nWidth ; n += 4 )
+  {
+    org = _mm_loadl_epi64( ( __m128i* )( piOrg + n ) );
+    cur = _mm_loadl_epi64( ( __m128i* )( piCur + n ) );
+    abs = _mm_subs_epi16( _mm_max_epi16( org , cur )  , _mm_min_epi16( org , cur ) );
+    sum = _mm_adds_epu16( abs , sum );
+  }
+  __m128i zero =  _mm_setzero_si128();
+  sum = _mm_unpacklo_epi16( sum , zero );
+  sum = _mm_add_epi32( sum , _mm_shuffle_epi32( sum , _MM_SHUFFLE( 2 , 3 , 0 , 1 ) ) );
+  sum = _mm_add_epi32( sum , _mm_shuffle_epi32( sum , _MM_SHUFFLE( 1 , 0 , 3 , 2 ) ) );
+  return( _mm_cvtsi128_si32( sum ) );
+}
+
+inline Int simdSADLine8n16b( const Pel * piOrg , const Pel * piCur , Int nWidth )
+{
+  // internal bit-depth must be 12-bit or lower
+  assert( !( nWidth & 0x07 ) );
+  __m128i org , cur , abs , sum;
+  sum = _mm_setzero_si128();
+  for( Int n = 0 ; n < nWidth ; n += 8 )
+  {
+    org = _mm_loadu_si128( ( __m128i* )( piOrg + n ) );
+    cur = _mm_loadu_si128( ( __m128i* )( piCur + n ) );
+    abs = _mm_subs_epi16( _mm_max_epi16( org , cur )  , _mm_min_epi16( org , cur ) );
+    sum = _mm_adds_epu16( abs , sum );
+  }
+  __m128i zero =  _mm_setzero_si128();
+  __m128i hi = _mm_unpackhi_epi16( sum , zero );
+  __m128i lo = _mm_unpacklo_epi16( sum , zero );
+  sum = _mm_add_epi32( lo , hi );
+  sum = _mm_add_epi32( sum , _mm_shuffle_epi32( sum , _MM_SHUFFLE( 2 , 3 , 0 , 1 ) ) );
+  sum = _mm_add_epi32( sum , _mm_shuffle_epi32( sum , _MM_SHUFFLE( 1 , 0 , 3 , 2 ) ) );
+  return( _mm_cvtsi128_si32( sum ) );
+}
+
+inline Void simd8x8Transpose32b( __m128i * pBuffer )
+{
+  __m128 tmp[16];
+  for( Int n = 0 ; n < 16 ; n++ )
+  {
+    tmp[n] = _mm_castsi128_ps( pBuffer[n] );
+  }
+  _MM_TRANSPOSE4_PS( tmp[0] , tmp[2] , tmp[4] , tmp[6] );
+  _MM_TRANSPOSE4_PS( tmp[1] , tmp[3] , tmp[5] , tmp[7] );
+  _MM_TRANSPOSE4_PS( tmp[8] , tmp[10] , tmp[12] , tmp[14] );
+  _MM_TRANSPOSE4_PS( tmp[9] , tmp[11] , tmp[13] , tmp[15] );
+  for( Int n = 0 ; n < 8 ; n += 2 )
+  {
+    pBuffer[n] = _mm_castps_si128( tmp[n] );
+    pBuffer[n+1]  = _mm_castps_si128( tmp[n+8] );
+    pBuffer[n+8] = _mm_castps_si128( tmp[n+1] );
+    pBuffer[n+9]  = _mm_castps_si128( tmp[n+9] );
+  }
+}
+
+#ifdef __GNUC__
+#define GCC_VERSION (__GNUC__ * 10000 + __GNUC_MINOR__ * 100 + __GNUC_PATCHLEVEL__)
+#if GCC_VERSION > 40600 && GCC_VERSION < 40700
+__attribute__((optimize("no-tree-vrp")))
+#endif
+#endif
+Void simd8x8HAD1D32b( __m128i * pInput , __m128i * pOutput )
+{
+  __m128i m1[8][2] , m2[8][2];
+
+  m2[0][0] = _mm_add_epi32( pInput[0] ,pInput[8 ] );  m2[0][1] = _mm_add_epi32( pInput[1] ,pInput[9 ] );
+  m2[1][0] = _mm_add_epi32( pInput[2] ,pInput[10] );  m2[1][1] = _mm_add_epi32( pInput[3] ,pInput[11] );
+  m2[2][0] = _mm_add_epi32( pInput[4] ,pInput[12] );  m2[2][1] = _mm_add_epi32( pInput[5] ,pInput[13] );
+  m2[3][0] = _mm_add_epi32( pInput[6] ,pInput[14] );  m2[3][1] = _mm_add_epi32( pInput[7] ,pInput[15] );
+  m2[4][0] = _mm_sub_epi32( pInput[0] ,pInput[8 ] );  m2[4][1] = _mm_sub_epi32( pInput[1] ,pInput[9 ] );
+  m2[5][0] = _mm_sub_epi32( pInput[2] ,pInput[10] );  m2[5][1] = _mm_sub_epi32( pInput[3] ,pInput[11] );
+  m2[6][0] = _mm_sub_epi32( pInput[4] ,pInput[12] );  m2[6][1] = _mm_sub_epi32( pInput[5] ,pInput[13] );
+  m2[7][0] = _mm_sub_epi32( pInput[6] ,pInput[14] );  m2[7][1] = _mm_sub_epi32( pInput[7] ,pInput[15] );
+
+  m1[0][0] = _mm_add_epi32( m2[0][0] , m2[2][0] );  m1[0][1] = _mm_add_epi32( m2[0][1] , m2[2][1] );
+  m1[1][0] = _mm_add_epi32( m2[1][0] , m2[3][0] );  m1[1][1] = _mm_add_epi32( m2[1][1] , m2[3][1] );
+  m1[2][0] = _mm_sub_epi32( m2[0][0] , m2[2][0] );  m1[2][1] = _mm_sub_epi32( m2[0][1] , m2[2][1] );
+  m1[3][0] = _mm_sub_epi32( m2[1][0] , m2[3][0] );  m1[3][1] = _mm_sub_epi32( m2[1][1] , m2[3][1] );
+  m1[4][0] = _mm_add_epi32( m2[4][0] , m2[6][0] );  m1[4][1] = _mm_add_epi32( m2[4][1] , m2[6][1] );
+  m1[5][0] = _mm_add_epi32( m2[5][0] , m2[7][0] );  m1[5][1] = _mm_add_epi32( m2[5][1] , m2[7][1] );
+  m1[6][0] = _mm_sub_epi32( m2[4][0] , m2[6][0] );  m1[6][1] = _mm_sub_epi32( m2[4][1] , m2[6][1] );
+  m1[7][0] = _mm_sub_epi32( m2[5][0] , m2[7][0] );  m1[7][1] = _mm_sub_epi32( m2[5][1] , m2[7][1] );
+
+  pInput[0 ] = _mm_add_epi32( m1[0][0] , m1[1][0] );  pInput[1 ] = _mm_add_epi32( m1[0][1] , m1[1][1] );
+  pInput[2 ] = _mm_sub_epi32( m1[0][0] , m1[1][0] );  pInput[3 ] = _mm_sub_epi32( m1[0][1] , m1[1][1] );
+  pInput[4 ] = _mm_add_epi32( m1[2][0] , m1[3][0] );  pInput[5 ] = _mm_add_epi32( m1[2][1] , m1[3][1] );
+  pInput[6 ] = _mm_sub_epi32( m1[2][0] , m1[3][0] );  pInput[7 ] = _mm_sub_epi32( m1[2][1] , m1[3][1] );
+  pInput[8 ] = _mm_add_epi32( m1[4][0] , m1[5][0] );  pInput[9 ] = _mm_add_epi32( m1[4][1] , m1[5][1] );
+  pInput[10] = _mm_sub_epi32( m1[4][0] , m1[5][0] );  pInput[11] = _mm_sub_epi32( m1[4][1] , m1[5][1] );
+  pInput[12] = _mm_add_epi32( m1[6][0] , m1[7][0] );  pInput[13] = _mm_add_epi32( m1[6][1] , m1[7][1] );
+  pInput[14] = _mm_sub_epi32( m1[6][0] , m1[7][0] );  pInput[15] = _mm_sub_epi32( m1[6][1] , m1[7][1] );
+}
+
+inline __m128i simdAbs32b( __m128i m )
+{
+  const __m128i zero = _mm_setzero_si128();
+  __m128i tmp = _mm_sub_epi32( zero , m );
+  __m128i mask = _mm_cmpgt_epi32( m , tmp );
+  return( _mm_or_si128( _mm_and_si128( mask , m ) , _mm_andnot_si128( mask , tmp ) ) );
+}
+
+UInt simdHADs8x8( const Pel * piOrg, const Pel * piCur, Int iStrideOrg, Int iStrideCur )
+{
+  __m128i mmDiff[8][2];
+  __m128i mmZero = _mm_setzero_si128();
+  for( Int n = 0 ; n < 8 ; n++ , piOrg += iStrideOrg , piCur += iStrideCur )
+  {
+    __m128i diff = _mm_sub_epi16( _mm_loadu_si128( ( __m128i* )piOrg ) , _mm_loadu_si128( ( __m128i* )piCur ) );
+    // sign extension
+    __m128i mask = _mm_cmplt_epi16( diff , mmZero );
+    mmDiff[n][0] = _mm_unpacklo_epi16( diff , mask );
+    mmDiff[n][1] = _mm_unpackhi_epi16( diff , mask );
+  }
+
+  // transpose
+  simd8x8Transpose32b( &mmDiff[0][0] );
+
+  // horizontal
+  simd8x8HAD1D32b( &mmDiff[0][0] , &mmDiff[0][0] );
+
+  // transpose
+  simd8x8Transpose32b( &mmDiff[0][0] );
+
+  // vertical
+  simd8x8HAD1D32b( &mmDiff[0][0] , &mmDiff[0][0] );
+
+  __m128i mmSum = _mm_setzero_si128();
+  for( Int n = 0 ; n < 8 ; n++ )
+  {
+    mmSum = _mm_add_epi32( mmSum , simdAbs32b( mmDiff[n][0] ) );
+    mmSum = _mm_add_epi32( mmSum , simdAbs32b( mmDiff[n][1] ) );
+  }
+  mmSum = _mm_add_epi32( mmSum , _mm_shuffle_epi32( mmSum , _MM_SHUFFLE( 2 , 3 , 0 , 1 ) ) );
+  mmSum = _mm_add_epi32( mmSum , _mm_shuffle_epi32( mmSum , _MM_SHUFFLE( 1 , 0 , 3 , 2 ) ) );
+
+  UInt sad = _mm_cvtsi128_si32( mmSum );
+  sad = ( sad + 2 ) >> 2;
+
+  return( sad );
+}
+#endif
+
+
+
 #if NH_3D_VSO
 // SAIT_VSO_EST_A0033
 UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDepth, Pel* piCur, Int iCurStride,  Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight,  Bool bHAD, DFunc eDFunc )
@@ -506,8 +671,6 @@ UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDep
   cDtParam.bitDepth   = bitDepth;
 #if NH_3D
   cDtParam.bUseIC       = false;
-#endif
-#if NH_3D_SDC_INTER
   cDtParam.bUseSDCMRSAD = false;
 #endif
 
@@ -553,11 +716,7 @@ UInt TComRdCost::getSADPart ( Int bitDepth, Pel* pelCur, Int curStride,  Pel* pe
 }
 #endif
 
-// ====================================================================================================================
-// Distortion functions
-// ====================================================================================================================
-
-#if NH_3D_DBBP
+#if NH_3D
 // --------------------------------------------------------------------------------------------------------------------
 // Masked distortion functions
 // --------------------------------------------------------------------------------------------------------------------
@@ -598,9 +757,7 @@ UInt TComRdCost::xGetMaskedSAD( DistParam* pcDtParam )
 {
   
   AOF(!pcDtParam->bApplyWeight);
-#if NH_3D_IC
   AOF(!pcDtParam->bUseIC);
-#endif
   
   const Pel* piOrg   = pcDtParam->pOrg;
   const Pel* piCur   = pcDtParam->pCur;
@@ -673,13 +830,12 @@ Distortion TComRdCost::xGetSAD( DistParam* pcDtParam )
   {
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSADic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
+
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSADic( pcDtParam );
@@ -695,6 +851,31 @@ Distortion TComRdCost::xGetSAD( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    if( ( iCols & 0x07 ) == 0 )
+    {
+      for( Int iRows   = pcDtParam->iRows ; iRows != 0; iRows-- )
+      {
+        uiSum += simdSADLine8n16b( piOrg , piCur , iCols );
+        piOrg += iStrideOrg;
+        piCur += iStrideCur;
+      }
+    }
+    else
+    {
+      for( Int  iRows   = pcDtParam->iRows; iRows != 0; iRows-- )
+      {
+        uiSum += simdSADLine4n16b( piOrg , piCur , iCols );
+        piOrg += iStrideOrg;
+        piCur += iStrideCur;
+      }
+    }
+  }
+  else
+  {
+#endif
   for(Int iRows = pcDtParam->iRows ; iRows != 0; iRows-- )
   {
     for (Int n = 0; n < iCols; n++ )
@@ -708,6 +889,9 @@ Distortion TComRdCost::xGetSAD( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   return ( uiSum >> distortionShift );
 }
@@ -719,13 +903,11 @@ Distortion TComRdCost::xGetSAD4( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD4ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD4ic( pcDtParam );
@@ -742,6 +924,19 @@ Distortion TComRdCost::xGetSAD4( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine4n16b( piOrg , piCur , 4 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -752,6 +947,9 @@ Distortion TComRdCost::xGetSAD4( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -764,13 +962,11 @@ Distortion TComRdCost::xGetSAD8( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD8ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD8ic( pcDtParam );
@@ -787,6 +983,19 @@ Distortion TComRdCost::xGetSAD8( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 8 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -801,6 +1010,9 @@ Distortion TComRdCost::xGetSAD8( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -813,13 +1025,11 @@ Distortion TComRdCost::xGetSAD16( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD16ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD16ic( pcDtParam );
@@ -836,6 +1046,19 @@ Distortion TComRdCost::xGetSAD16( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 16 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -858,6 +1081,9 @@ Distortion TComRdCost::xGetSAD16( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -869,13 +1095,11 @@ Distortion TComRdCost::xGetSAD12( DistParam* pcDtParam )
   {
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD12ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD12ic( pcDtParam );
@@ -917,13 +1141,11 @@ Distortion TComRdCost::xGetSAD12( DistParam* pcDtParam )
 
 Distortion TComRdCost::xGetSAD16N( DistParam* pcDtParam )
 {
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD16Nic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD16Nic( pcDtParam );
@@ -941,6 +1163,19 @@ Distortion TComRdCost::xGetSAD16N( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , iCols );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     for (Int n = 0; n < iCols; n+=16 )
@@ -965,6 +1200,9 @@ Distortion TComRdCost::xGetSAD16N( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -977,13 +1215,11 @@ Distortion TComRdCost::xGetSAD32( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD32ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD32ic( pcDtParam );
@@ -1000,6 +1236,19 @@ Distortion TComRdCost::xGetSAD32( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 32 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -1038,6 +1287,9 @@ Distortion TComRdCost::xGetSAD32( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -1050,13 +1302,11 @@ Distortion TComRdCost::xGetSAD24( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD24ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD24ic( pcDtParam );
@@ -1073,6 +1323,19 @@ Distortion TComRdCost::xGetSAD24( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 24 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -1103,6 +1366,9 @@ Distortion TComRdCost::xGetSAD24( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -1115,13 +1381,11 @@ Distortion TComRdCost::xGetSAD64( DistParam* pcDtParam )
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
 
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD64ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD64ic( pcDtParam );
@@ -1138,6 +1402,19 @@ Distortion TComRdCost::xGetSAD64( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 64 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -1208,6 +1485,9 @@ Distortion TComRdCost::xGetSAD64( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
 
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
@@ -1219,13 +1499,11 @@ Distortion TComRdCost::xGetSAD48( DistParam* pcDtParam )
   {
     return TComRdCostWeightPrediction::xGetSADw( pcDtParam );
   }
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetSAD48ic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetSAD48ic( pcDtParam );
@@ -1242,6 +1520,19 @@ Distortion TComRdCost::xGetSAD48( DistParam* pcDtParam )
 
   Distortion uiSum = 0;
 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( pcDtParam->bitDepth <= 10 )
+  {
+    for( ; iRows != 0; iRows-=iSubStep )
+    {
+      uiSum += simdSADLine8n16b( piOrg , piCur , 48 );
+      piOrg += iStrideOrg;
+      piCur += iStrideCur;
+    }
+  }
+  else
+  {
+#endif
   for( ; iRows != 0; iRows-=iSubStep )
   {
     uiSum += abs( piOrg[0] - piCur[0] );
@@ -1296,13 +1587,15 @@ Distortion TComRdCost::xGetSAD48( DistParam* pcDtParam )
     piOrg += iStrideOrg;
     piCur += iStrideCur;
   }
-
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  }
+#endif
   uiSum <<= iSubShift;
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
 }
 
 
-#if NH_3D_IC || NH_3D_SDC_INTER
+#if NH_3D
 UInt TComRdCost::xGetSADic( DistParam* pcDtParam )
 {
   if ( pcDtParam->bApplyWeight )
@@ -3137,8 +3430,18 @@ Distortion TComRdCost::xCalcHADs4x4( const Pel *piOrg, const Pel *piCur, Int iSt
   return satd;
 }
 
-Distortion TComRdCost::xCalcHADs8x8( const Pel *piOrg, const Pel *piCur, Int iStrideOrg, Int iStrideCur, Int iStep )
+Distortion TComRdCost::xCalcHADs8x8( const Pel *piOrg, const Pel *piCur, Int iStrideOrg, Int iStrideCur, Int iStep
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  , Int bitDepth
+#endif
+  )
 {
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+  if( bitDepth <= 10 )
+{
+    return( simdHADs8x8( piOrg , piCur , iStrideOrg , iStrideCur ) );
+  }
+#endif
   Int k, i, j, jj;
   Distortion sad = 0;
   TCoeff diff[64], m1[8][8], m2[8][8], m3[8][8];
@@ -3241,13 +3544,11 @@ Distortion TComRdCost::xGetHADs( DistParam* pcDtParam )
   {
     return TComRdCostWeightPrediction::xGetHADsw( pcDtParam );
   }
-#if NH_3D_IC
+#if NH_3D
   if( pcDtParam->bUseIC )
   {
     return xGetHADsic( pcDtParam );
   }
-#endif
-#if NH_3D_SDC_INTER
   if( pcDtParam->bUseSDCMRSAD )
   {
     return xGetHADsic( pcDtParam );
@@ -3274,7 +3575,11 @@ Distortion TComRdCost::xGetHADs( DistParam* pcDtParam )
     {
       for ( x=0; x<iCols; x+= 8 )
       {
-        uiSum += xCalcHADs8x8( &piOrg[x], &piCur[x*iStep], iStrideOrg, iStrideCur, iStep );
+        uiSum += xCalcHADs8x8( &piOrg[x], &piCur[x*iStep], iStrideOrg, iStrideCur, iStep
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+          , pcDtParam->bitDepth
+#endif
+                            );
       }
       piOrg += iOffsetOrg;
       piCur += iOffsetCur;
@@ -3317,7 +3622,7 @@ Distortion TComRdCost::xGetHADs( DistParam* pcDtParam )
   return ( uiSum >> DISTORTION_PRECISION_ADJUSTMENT(pcDtParam->bitDepth-8) );
 }
 
-#if NH_3D_IC || NH_3D_SDC_INTER
+#if NH_3D
 UInt TComRdCost::xGetHADsic( DistParam* pcDtParam )
 {
   if ( pcDtParam->bApplyWeight )
@@ -3388,7 +3693,11 @@ UInt TComRdCost::xGetHADsic( DistParam* pcDtParam )
     {
       for ( x=0; x<iCols; x+= 8 )
       {
-        uiSum += xCalcHADs8x8( &tempOrgMinusDeltaDc[x], &piCur[x*iStep], iStrideOrg, iStrideCur, iStep );
+        uiSum += xCalcHADs8x8( &tempOrgMinusDeltaDc[x], &piCur[x*iStep], iStrideOrg, iStrideCur, iStep 
+#if VECTOR_CODING__DISTORTION_CALCULATIONS && (RExt__HIGH_BIT_DEPTH_SUPPORT==0)
+          , pcDtParam->bitDepth
+#endif    
+          );
       }
       tempOrgMinusDeltaDc += iOffsetOrg;
       piCur               += iOffsetCur;
@@ -3469,8 +3778,7 @@ Void TComRdCost::setLambdaVSO( Double dLambdaVSO )
   m_uiLambdaMotionSADVSO = (UInt)floor(65536.0 *       m_dSqrtLambdaVSO);
   m_uiLambdaMotionSSEVSO = (UInt)floor(65536.0 *       m_dLambdaVSO    );
 }
-#endif
-#if NH_3D_VSO
+
 Dist TComRdCost::xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD )
 { 
   AOT(bSAD); 
@@ -3624,5 +3932,6 @@ Void TComRdCost::setAllowNegDist( Bool bAllowNegDist )
   m_bAllowNegDist = bAllowNegDist;
 }
 #endif
+
 
 //! \}

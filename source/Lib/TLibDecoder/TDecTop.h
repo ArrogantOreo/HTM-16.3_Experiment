@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -51,6 +51,7 @@
 #include "TDecSbac.h"
 #include "TDecCAVLC.h"
 #include "SEIread.h"
+#include "TDecConformance.h"
 
 class InputNALUnit;
 
@@ -203,6 +204,7 @@ private:
   SEIReader               m_seiReader;
   TComLoopFilter          m_cLoopFilter;
   TComSampleAdaptiveOffset m_cSAO;
+  TDecConformanceCheck    m_conformanceCheck;
 
   Bool isSkipPictureForBLA(Int& iPOCLastDisplay);
 #if !NH_MV
@@ -233,6 +235,11 @@ private:
 
 #if !NH_MV
   Bool                    m_warningMessageSkipPicture;
+#endif
+
+#if MCTS_ENC_CHECK
+  Bool                    m_tmctsCheckEnabled;
+
 #endif
 
 #if NH_MV
@@ -285,7 +292,9 @@ public:
   Void  destroy ();
 
   Void setDecodedPictureHashSEIEnabled(Int enabled) { m_cGopDecoder.setDecodedPictureHashSEIEnabled(enabled); }
-
+#if MCTS_ENC_CHECK
+  Void setTMctsCheckEnabled(Bool enabled) { m_tmctsCheckEnabled = enabled; }
+#endif
   Void  init();
 #if !NH_MV
   Bool  decode(InputNALUnit& nalu, Int& iSkipFrame, Int& iPOCLastDisplay);
@@ -404,6 +413,9 @@ protected:
 #endif
 
   Void      xParsePrefixSEImessages();
+#if MCTS_ENC_CHECK
+  Void      xAnalysePrefixSEImessages();
+#endif
   Void      xParsePrefixSEIsForUnknownVCLNal();
 
 #if NH_MV

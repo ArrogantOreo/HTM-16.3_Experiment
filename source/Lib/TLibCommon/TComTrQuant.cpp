@@ -3,7 +3,7 @@
  * and contributor rights, including patent rights, and no such rights are
  * granted under this license.
  *
- * Copyright (c) 2010-2016, ITU/ISO/IEC
+ * Copyright (c) 2010-2017, ITU/ISO/IEC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -1152,23 +1152,19 @@ Void TComTrQuant::xQuant(       TComTU       &rTu,
   Bool useRDOQ = useTransformSkip ? m_useRDOQTS : m_useRDOQ;
   if ( useRDOQ && (isLuma(compID) || RDOQ_CHROMA) )
   {
-#if T0196_SELECTIVE_RDOQ
     if ( !m_useSelectiveRDOQ || xNeedRDOQ( rTu, piCoef, compID, cQP ) )
     {
-#endif
 #if ADAPTIVE_QP_SELECTION
       xRateDistOptQuant( rTu, piCoef, pDes, pArlDes, uiAbsSum, compID, cQP );
 #else
       xRateDistOptQuant( rTu, piCoef, pDes, uiAbsSum, compID, cQP );
 #endif
-#if T0196_SELECTIVE_RDOQ
     }
     else
     {
       memset( pDes, 0, sizeof( TCoeff ) * uiWidth *uiHeight );
       uiAbsSum = 0;
     }
-#endif
   }
   else
   {
@@ -1242,7 +1238,7 @@ Void TComTrQuant::xQuant(       TComTU       &rTu,
       piQCoef[uiBlockPos] = Clip3<TCoeff>( entropyCodingMinimum, entropyCodingMaximum, quantisedCoefficient );
     } // for n
 
-    if( pcCU->getSlice()->getPPS()->getSignHideFlag() )
+    if( pcCU->getSlice()->getPPS()->getSignDataHidingEnabledFlag() )
     {
       if(uiAbsSum >= 2) //this prevents TUs with only one coefficient of value 1 from being tested
       {
@@ -1253,7 +1249,6 @@ Void TComTrQuant::xQuant(       TComTU       &rTu,
   //return;
 }
 
-#if T0196_SELECTIVE_RDOQ
 Bool TComTrQuant::xNeedRDOQ( TComTU &rTu, TCoeff * pSrc, const ComponentID compID, const QpParam &cQP )
 {
   const TComRectangle &rect = rTu.getRect(compID);
@@ -1309,7 +1304,6 @@ Bool TComTrQuant::xNeedRDOQ( TComTU &rTu, TCoeff * pSrc, const ComponentID compI
   } // for n
   return false;
 }
-#endif
 
 Void TComTrQuant::xDeQuant(       TComTU        &rTu,
                             const TCoeff       * pSrc,
@@ -1433,9 +1427,7 @@ Void TComTrQuant::xDeQuant(       TComTU        &rTu,
 Void TComTrQuant::init(   UInt  uiMaxTrSize,
                           Bool  bUseRDOQ,
                           Bool  bUseRDOQTS,
-#if T0196_SELECTIVE_RDOQ
                           Bool  useSelectiveRDOQ,
-#endif
                           Bool  bEnc,
                           Bool  useTransformSkipFast
 #if ADAPTIVE_QP_SELECTION
@@ -1447,9 +1439,7 @@ Void TComTrQuant::init(   UInt  uiMaxTrSize,
   m_bEnc         = bEnc;
   m_useRDOQ      = bUseRDOQ;
   m_useRDOQTS    = bUseRDOQTS;
-#if T0196_SELECTIVE_RDOQ
   m_useSelectiveRDOQ = useSelectiveRDOQ;
-#endif
 #if ADAPTIVE_QP_SELECTION
   m_bUseAdaptQpSelect = bUseAdaptQpSelect;
 #endif
@@ -2537,7 +2527,7 @@ Void TComTrQuant::xRateDistOptQuant                 (       TComTU       &rTu,
   }
 
 
-  if( pcCU->getSlice()->getPPS()->getSignHideFlag() && uiAbsSum>=2)
+  if( pcCU->getSlice()->getPPS()->getSignDataHidingEnabledFlag() && uiAbsSum>=2)
   {
     const Double inverseQuantScale = Double(g_invQuantScales[cQP.rem]);
     Int64 rdFactor = (Int64)(inverseQuantScale * inverseQuantScale * (1 << (2 * cQP.per))

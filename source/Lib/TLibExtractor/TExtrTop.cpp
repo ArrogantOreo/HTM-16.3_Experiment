@@ -47,7 +47,7 @@ TExtrTop::~TExtrTop()
 
 Void TExtrTop::init()
 {
-  m_cEntropyDecoder.init(&m_cPrediction);
+  m_cEntropyDecoder.init(&m_cPrediction, NULL);
 
   m_acSPSBuffer.clear();
 }

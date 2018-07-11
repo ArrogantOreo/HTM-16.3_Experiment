@@ -44,7 +44,7 @@
 
 using namespace std;
 
-#if NH_3D_DMM
+#if NH_3D
 TComWedgelet::TComWedgelet( UInt uiWidth, UInt uiHeight ) : m_uhXs     ( 0 ),
                                                             m_uhYs     ( 0 ),
                                                             m_uhXe     ( 0 ),
@@ -344,4 +344,4 @@ Void TComWedgeNode::setRefineIdx( UInt uiIdx, UInt uiPos )
   assert( uiPos < DMM_NUM_WEDGE_REFINES );
   m_uiRefineIdx[uiPos] = uiIdx;  
 }
-#endif //NH_3D_DMM
+#endif //NH_3D
