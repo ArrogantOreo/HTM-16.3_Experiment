@@ -593,10 +593,18 @@ TRenModel::setupPart ( UInt uiHorOff, Int iUsedHeight )
 
 #if H_3D_VSO_EARLY_SKIP
 RMDist
-TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData, Pel * piOrgData, Int iOrgStride)
+TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData, Pel * piOrgData, Int iOrgStride
+#if JVET_Z0209
+    , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+    )
 #else
 RMDist
-TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData )
+TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData 
+#if JVET_Z0209
+    , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+    )
 #endif
 {
   iStartPosY -= m_uiHorOff; 
@@ -610,7 +618,33 @@ TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int
   AOT( iHeight    < 0);
 
   RMDist iDist = 0;
+#if JVET_Z0209
+  RMDist distVSO = 0;
 
+  for (Int iModelNum = 0; iModelNum < m_iNumOfCurRenModels; iModelNum++)
+  {
+    if ( m_iCurrentContent == 1 )
+    {
+#if H_3D_VSO_EARLY_SKIP
+      iDist += m_apcCurRenModels[iModelNum]->getDistDepth(m_aiCurPosInModels[iModelNum], iStartPosX, iStartPosY, iWidth, iHeight, iStride, piNewData, piOrgData, iOrgStride);
+#else
+      iDist += m_apcCurRenModels[iModelNum]->getDistDepth(m_aiCurPosInModels[iModelNum], iStartPosX, iStartPosY, iWidth, iHeight, iStride, piNewData);
+#endif
+    }
+    else
+    {
+      iDist += m_apcCurRenModels[iModelNum]->getDistVideo(m_aiCurPosInModels[iModelNum], m_iCurrentPlane, iStartPosX, iStartPosY, iWidth, iHeight, iStride, piNewData);
+    }
+    distVSO = m_iNumOfCurRenModels > 0 ? (iDist + (m_iNumOfCurRenModels >> 1)) / m_iNumOfCurRenModels : 0;
+    Double curWeightVSOCost = 100 * distVSO;
+    if (m_bUseEarlyCostDetection && (curWeightVSOCost > minCostVSO))  // early termination
+    {
+      break;
+    }
+  }
+  return distVSO;
+
+#else
   for (Int iModelNum = 0; iModelNum < m_iNumOfCurRenModels; iModelNum++ )
   {
     if (m_iCurrentContent == 1)
@@ -627,6 +661,7 @@ TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int
     }
   }
   return m_iNumOfCurRenModels > 0 ? ( iDist + (m_iNumOfCurRenModels >> 1) ) / m_iNumOfCurRenModels : 0;
+#endif
 }
 
 Void

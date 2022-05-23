@@ -1519,6 +1519,9 @@ Bool TAppEncCfg::parseCfg( Int argc, TChar* argv[] )
   ("AllowNegDist",                                    m_bAllowNegDist           , true                          ,"Allow negative Distortion in VSO")
                                                                                                               
   ("UseEstimatedVSD",                                 m_bUseEstimatedVSD        , true                          ,"Model based VSD estimation instead of rendering based for some encoder decisions" )      
+#if JVET_Z0209
+  ("UseEarlyCostDetection",                           m_bUseEarlyCostDetection  , true                          ,"Early RDcost calculation termination based on the minimum RDcost of previously coded modes")
+#endif
   ("VSOEarlySkip",                                    m_bVSOEarlySkip           , true                          ,"Early skip of VSO computation if synthesis error assumed to be zero" )      
                                                                                                                
   ("WVSO",                                            m_bUseWVSO                , true                          ,"Use depth fidelity term for VSO" )
@@ -4782,6 +4785,9 @@ Void TAppEncCfg::xPrintParameter()
     printf("VSO Negative Distortion           : %d\n",    m_bAllowNegDist ? 1 : 0);
     printf("VSO LS Table                      : %d\n",    m_bVSOLSTable ? 1 : 0);
     printf("VSO Estimated VSD                 : %d\n",    m_bUseEstimatedVSD ? 1 : 0);
+#if JVET_Z0209
+    printf("VSO Early Cost Detection          : %d\n",    m_bUseEarlyCostDetection ? 1 : 0);
+#endif
     printf("VSO Early Skip                    : %d\n",    m_bVSOEarlySkip ? 1 : 0);   
     if ( m_bUseWVSO )
     {

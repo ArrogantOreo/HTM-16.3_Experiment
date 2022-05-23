@@ -1673,7 +1673,9 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
 
   // SAIT_VSO_EST_A0033
   pcRdCost->setUseEstimatedVSD( m_pcEncTop->getUseEstimatedVSD() );
-
+#if JVET_Z0209
+  pcRdCost->setUseEarlyCostDetection( m_pcEncTop->getUseEarlyCostDetection() );
+#endif
   if ( bUseVSO )
   {
     Int iVSOMode = m_pcEncTop->getVSOMode();

@@ -70,9 +70,17 @@ public:
 
   // Get Distortion, set Data
 #if H_3D_VSO_EARLY_SKIP
-  Int64 getDist          ( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData, Pel * piOrgData, Int iOrgStride);
+  Int64 getDist          ( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData, Pel * piOrgData, Int iOrgStride
+#if JVET_Z0209
+    , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+    );
 #else
-  Int64 getDist          ( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData  );
+  Int64 getDist          ( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, Pel* piNewData 
+#if JVET_Z0209
+    , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+    );
 #endif
   Void  setData          ( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int iStride, const Pel* piNewData  );
 
