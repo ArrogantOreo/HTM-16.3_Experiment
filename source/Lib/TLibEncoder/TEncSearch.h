@@ -223,7 +223,11 @@ public:
                                   TComYuv*    pcYuvResiBest,
                                   TComYuv*    pcYuvRec,
                                   Bool        bSkipResidual
-                                  DEBUG_STRING_FN_DECLARE(sDebug) );
+                                  DEBUG_STRING_FN_DECLARE(sDebug) 
+#if JVET_Z0209
+                                  , Double minTotalCost
+#endif    
+                                  );
 #if NH_3D
   Void encodeResAndCalcRdInterSDCCU( TComDataCU* pcCU,
                                      TComYuv* pcOrg, 
@@ -231,7 +235,11 @@ public:
                                      TComYuv* pcResi, 
                                      TComYuv* pcRec, 
                                      Int      uiOffset,
-                                     const UInt uiDepth );
+                                     const UInt uiDepth 
+#if JVET_Z0209
+                                     , Double minTotalCost = MAX_DOUBLE
+#endif
+                                     );
 #endif
 
   /// set ME search range
@@ -271,6 +279,9 @@ protected:
                                           TComYuv*      pcResiYuv,
                                           Pel           resiLuma[NUMBER_OF_STORED_RESIDUAL_TYPES][MAX_CU_SIZE * MAX_CU_SIZE],
                                     const Bool          checkCrossCPrediction,
+#if JVET_Z0209
+                                    Double        minTotalCost,
+#endif  
 #if NH_3D_VSO
                                     Dist&        ruiDist,
 #else
@@ -289,6 +300,10 @@ const ComponentID   compID,
                                     TComYuv*    pcPredYuv,
                                     TComYuv*    pcResiYuv,
                                     Pel         resiLuma[NUMBER_OF_STORED_RESIDUAL_TYPES][MAX_CU_SIZE * MAX_CU_SIZE],
+#if JVET_Z0209
+                                    Double      minTotalCost,
+#endif 
+
 #if NH_3D_VSO
                                     Dist&        ruiDistY,
 #else
@@ -343,9 +358,17 @@ const ComponentID   compID,
   Void  xLoadIntraResultQT        ( const ComponentID compID, TComTU &rTu);
 #if NH_3D
 #if NH_3D_VSO
-  Void xIntraCodingDIS           ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, UInt uiPredMode );
+  Void xIntraCodingDIS           ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, UInt uiPredMode 
+#if JVET_Z0209
+    , Double minTotalCost
+#endif
+    );
 #else
-  Void xIntraCodingDIS           ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Distortion& ruiDist, Double& dRDCost, UInt uiPredMode );
+  Void xIntraCodingDIS           ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Distortion& ruiDist, Double& dRDCost, UInt uiPredMode 
+#if JVET_Z0209
+    , Double minTotalCost
+#endif
+    );
 #endif
 #endif
 
@@ -358,7 +381,11 @@ const ComponentID   compID,
   Void xSearchDmmDeltaDCs         ( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piOrig, Pel* piPredic, UInt uiStride, Bool* biSegPattern, Int patternStride, UInt uiWidth, UInt uiHeight, Pel& rDeltaDC1, Pel& rDeltaDC2 );
   Void xSearchDmm1Wedge           ( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piRef, UInt uiRefStride, UInt uiWidth, UInt uiHeight, UInt& ruiTabIdx );
 #if NH_3D_VSO
-  Void xIntraCodingSDC            ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist& ruiDist      , Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi    );
+  Void xIntraCodingSDC            ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist& ruiDist      , Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi    
+#if JVET_Z0209
+    , Double  minTotalCost
+#endif
+    );
 #else
   Void xIntraCodingSDC            ( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Distortion& ruiDist, Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi    );
 #endif

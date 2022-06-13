@@ -212,6 +212,9 @@ Void TComRdCost::init()
 
   // SAIT_VSO_EST_A0033
   m_bUseEstimatedVSD        = false; 
+#if JVET_Z0209
+  m_bUseEarlyCostDetection  = false;
+#endif
 #endif
 #if NH_3D
   m_bUseMask                = false;
@@ -647,7 +650,11 @@ UInt simdHADs8x8( const Pel * piOrg, const Pel * piCur, Int iStrideOrg, Int iStr
 
 #if NH_3D_VSO
 // SAIT_VSO_EST_A0033
-UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDepth, Pel* piCur, Int iCurStride,  Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight,  Bool bHAD, DFunc eDFunc )
+UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDepth, Pel* piCur, Int iCurStride,  Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight,  Bool bHAD, DFunc eDFunc 
+#if JVET_Z0209
+  , Double minCostVSOandDepth
+#endif
+  )
 {
   AOT( ( m_dDisparityCoeff <= 0 ) || ( m_dDisparityCoeff > 10 ) );
 
@@ -673,7 +680,33 @@ UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDep
   cDtParam.bUseIC       = false;
   cDtParam.bUseSDCMRSAD = false;
 #endif
-
+#if JVET_Z0209
+  Int iDWeight = m_iDWeight * m_iDWeight;
+  Int iVSOWeight = m_iVSDWeight * m_iVSDWeight;
+  Dist distDepth;
+  if (m_bUseWVSO)
+  {
+    if (!bHAD)
+    {
+      distDepth = (Dist)getDistPart(bitDepth, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight, COMPONENT_Y);
+    }
+    else
+    {
+      distDepth = (Dist)calcHAD(bitDepth, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight);
+    }
+    if (m_bUseEarlyCostDetection)
+    {
+      Double curWeightDepth = iDWeight * distDepth*1.0 / (iDWeight + iVSOWeight);
+      if (curWeightDepth > minCostVSOandDepth) //early termination
+      {
+        return (UInt)curWeightDepth;
+      }
+    }
+  }
+  Dist dist = cDtParam.DistFunc(&cDtParam);
+  dist = (Dist)(iDWeight * distDepth + iVSOWeight * dist) / (iDWeight + iVSOWeight);
+  return (UInt)dist;
+#else
   Dist dist = cDtParam.DistFunc( &cDtParam );
 
   if ( m_bUseWVSO )   
@@ -695,6 +728,7 @@ UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDep
   }
 
   return (UInt) dist; 
+#endif
 }
 #endif
 
@@ -3779,13 +3813,25 @@ Void TComRdCost::setLambdaVSO( Double dLambdaVSO )
   m_uiLambdaMotionSSEVSO = (UInt)floor(65536.0 *       m_dLambdaVSO    );
 }
 
-Dist TComRdCost::xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD )
+Dist TComRdCost::xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD
+#if JVET_Z0209
+  , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+  )
 { 
   AOT(bSAD); 
 #if H_3D_VSO_EARLY_SKIP
-  RMDist iDist = m_pcRenModel->getDist( iStartPosX, iStartPosY, (Int) uiBlkWidth, (Int) uiBlkHeight, iCurStride, piCur, piOrg, iOrgStride);  
+  RMDist iDist = m_pcRenModel->getDist( iStartPosX, iStartPosY, (Int) uiBlkWidth, (Int) uiBlkHeight, iCurStride, piCur, piOrg, iOrgStride
+#if JVET_Z0209
+    , minCostVSO, m_bUseEarlyCostDetection
+#endif
+    );
 #else
-  RMDist iDist = m_pcRenModel->getDist( iStartPosX, iStartPosY, (Int) uiBlkWidth, (Int) uiBlkHeight, iCurStride, piCur );  
+  RMDist iDist = m_pcRenModel->getDist( iStartPosX, iStartPosY, (Int) uiBlkWidth, (Int) uiBlkHeight, iCurStride, piCur 
+#if JVET_Z0209
+    , minCostVSO, m_bUseEarlyCostDetection
+#endif
+    );
 #endif
 
   RMDist iDistMin = (RMDist) RDO_DIST_MIN; 
@@ -3797,7 +3843,11 @@ Dist TComRdCost::xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, I
 }
 
 
-Dist TComRdCost::getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitDepth, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bHAD )
+Dist TComRdCost::getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitDepth, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bHAD 
+#if JVET_Z0209
+  , Double minCostVSOandDepth
+#endif
+  )
 { 
   assert( m_bUseVSO );  
   assert( this->m_fpDistortFuncVSO != 0 );
@@ -3806,7 +3856,38 @@ Dist TComRdCost::getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitD
   Int iPosY; 
   
   pcCU->getPosInPic( uiAbsPartIndex, iPosX, iPosY ); 
-   
+#if JVET_Z0209 
+  Dist distDepth = 0;
+  if ( m_bUseWVSO )
+  {
+    if (!bHAD)
+    {
+      distDepth = (Dist)getDistPart(bitDepth, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight, COMPONENT_Y);
+    }
+    else
+    {
+      distDepth = (Dist)calcHAD(bitDepth, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight);
+    }
+  }
+  RMDist iDWeight = m_iDWeight * m_iDWeight;
+  RMDist iVSOWeight = m_iVSOWeight * m_iVSOWeight;
+  if (m_bUseEarlyCostDetection && (distDepth*1.0 / (iDWeight + iVSOWeight)) > minCostVSOandDepth) //early termination
+  {
+    return (Dist)(distDepth / (iDWeight + iVSOWeight));
+  }
+  Double minCostVSO;
+  if ( minCostVSOandDepth == MAX_DOUBLE )
+  {
+    minCostVSO = minCostVSOandDepth;
+  }
+  else
+    minCostVSO = minCostVSOandDepth * (iDWeight + iVSOWeight) - iDWeight * distDepth;
+
+  Dist dist = (this->*m_fpDistortFuncVSO)(iPosX, iPosY, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight, bHAD, minCostVSO, m_bUseEarlyCostDetection);
+  Dist distVSO = dist;
+  dist = (Dist)(iDWeight * distDepth + iVSOWeight * distVSO) / (iDWeight + iVSOWeight);
+  return dist;
+#else
   Dist dist = (this->*m_fpDistortFuncVSO) ( iPosX, iPosY, piCur, iCurStride, piOrg, iOrgStride, uiBlkWidth, uiBlkHeight, bHAD );  
   
   if ( m_bUseWVSO )   
@@ -3827,6 +3908,7 @@ Dist TComRdCost::getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitD
     dist = (Dist) (iDWeight * distDepth + iVSOWeight * dist ) / ( iDWeight + iVSOWeight);
   }
   return dist; 
+#endif
 }; 
 
 

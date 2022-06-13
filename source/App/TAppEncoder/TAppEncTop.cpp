@@ -306,6 +306,10 @@ Void TAppEncTop::xInitLibCfg()
     // SAIT_VSO_EST_A0033
     m_cTEncTop.setUseEstimatedVSD              ( isDepth || isAuxDepth ? m_bUseEstimatedVSD     : false );
 
+#if JVET_Z0209
+    m_cTEncTop.setUseEarlyCostDetection        ( isDepth || isAuxDepth ? m_bUseEarlyCostDetection : false );
+#endif
+
     // LGE_WVSO_A0119
     m_cTEncTop.setUseWVSO                      ( isDepth || isAuxDepth ? m_bUseWVSO             : false );   
     m_cTEncTop.setVSOWeight                    ( isDepth || isAuxDepth ? m_iVSOWeight           : 0     );
@@ -335,10 +339,10 @@ Void TAppEncTop::xInitLibCfg()
 
 #if NH_MV
   // These values go to the SPS of the base layer only and should apply as follows:
-  // –  If the profile_tier_level( ) syntax structure is included in an active SPS for the base layer 
+  //   If the profile_tier_level( ) syntax structure is included in an active SPS for the base layer 
   //    or is the profile_tier_level( ) syntax structure VpsProfileTierLevel[ 0 ], 
   //    it applies to the OLS containing all layers in the bitstream but with only the base layer being the output layer.
-  // –  Otherwise, if the profile_tier_level( ) syntax structure is included in an active SPS 
+  //   Otherwise, if the profile_tier_level( ) syntax structure is included in an active SPS 
   //    for an independent non-base layer with nuh_layer_id equal to layerId, it applies to the output bitstream 
   //    of the independent non-base layer rewriting process of clause F.10.2 with the input variables assignedBaseLayerId equal to layerId and tIdTarget equal to 6.
 

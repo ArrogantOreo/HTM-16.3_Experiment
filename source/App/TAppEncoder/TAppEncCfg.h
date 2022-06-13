@@ -723,7 +723,11 @@ protected:
                                                               
   // SAIT_VSO_EST_A0033                                       
   Bool      m_bUseEstimatedVSD;                               ///< Flag for using model based VSD estimation instead of VSO for some encoder decisions (JCT3V-A0033 modification 3)  
-                                                              
+  
+#if JVET_Z0209
+  Bool      m_bUseEarlyCostDetection;                         ///< Flag for using early RDcost calculation termination based on the minimum RDcost of previously coded modes (JVET-Z0209)
+#endif
+
   // LGE_WVSO_A0119                                           
   Bool      m_bUseWVSO;                                       ///< flag for using View Synthesis Optimization  
   Int       m_iVSOWeight;

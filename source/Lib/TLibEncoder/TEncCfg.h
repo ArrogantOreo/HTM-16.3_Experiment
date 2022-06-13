@@ -521,6 +521,9 @@ protected:
   // SAIT_VSO_EST_A0033
   Bool      m_bUseEstimatedVSD; 
   Double    m_dDispCoeff;
+#if JVET_Z0209
+  Bool      m_bUseEarlyCostDetection;
+#endif
 #endif
 #if NH_3D
 
@@ -1301,6 +1304,11 @@ public:
   Void      setVSDWeight                    ( Int   i )     { m_iVSDWeight = i; }
   Int       getDWeight                      ()              { return m_iDWeight;    }
   Void      setDWeight                      ( Int   i )     { m_iDWeight   = i; }
+
+#if JVET_Z0209
+  Bool      getUseEarlyCostDetection        ()              { return m_bUseEarlyCostDetection; }
+  Void      setUseEarlyCostDetection        (Bool  b)       { m_bUseEarlyCostDetection = b; }
+#endif
 
   // SAIT_VSO_EST_A0033
   Bool      getUseEstimatedVSD              ()              { return m_bUseEstimatedVSD; }

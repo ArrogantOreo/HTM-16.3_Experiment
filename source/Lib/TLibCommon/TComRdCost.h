@@ -69,7 +69,11 @@ typedef Distortion (*FpDistFunc) (DistParam*); // TODO: can this pointer be repl
 
 
 #if NH_3D_VSO
-typedef Dist (TComRdCost::*FpDistFuncVSO) ( Int, Int, Pel*, Int, Pel*, Int, UInt, UInt, Bool );
+typedef Dist (TComRdCost::*FpDistFuncVSO) ( Int, Int, Pel*, Int, Pel*, Int, UInt, UInt, Bool 
+#if JVET_Z0209
+  , Double, Bool
+#endif
+  );
 #endif
 // ====================================================================================================================
 // Class definition
@@ -306,7 +310,11 @@ public:
 
 #if NH_3D_VSO
   // SAIT_VSO_EST_A0033
-  UInt        getDistPartVSD( TComDataCU* pcCu, UInt uiPartOffset, Int bitDepth, Pel* piCur, Int iCurStride,  Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bHad, DFunc eDFunc = DF_VSD); 
+  UInt        getDistPartVSD( TComDataCU* pcCu, UInt uiPartOffset, Int bitDepth, Pel* piCur, Int iCurStride,  Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bHad, DFunc eDFunc = DF_VSD
+#if JVET_Z0209
+    , Double minCostVSOandDepth = MAX_DOUBLE
+#endif
+    ); 
   static UInt getVSDEstimate( Int dDM, const Pel* pOrg, Int iOrgStride,  const Pel* pVirRec, const Pel* pVirOrg, Int iVirStride, Int x, Int y );
 
 private:
@@ -328,6 +336,10 @@ private:
   TComPicYuv *            m_pcVideoRecPicYuv;
   TComPicYuv *            m_pcDepthPicYuv;
   Bool                    m_bUseEstimatedVSD; 
+
+#if JVET_Z0209
+  Bool                    m_bUseEarlyCostDetection;
+#endif
 
   // LGE_WVSO_A0119
   Int                     m_iDWeight;
@@ -360,12 +372,21 @@ public:
   Double  getSqrtLambdaVSO ()   { return m_dSqrtLambdaVSO; }
   Double  getLambdaVSO ()       { return m_dLambdaVSO; }
 
-  Dist    getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitdDepth, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD );
+  Dist    getDistPartVSO( TComDataCU* pcCU, UInt uiAbsPartIndex, Int bitdDepth, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD
+#if JVET_Z0209
+    , Double minCostVSOandDepth = MAX_DOUBLE
+#endif
+    );
   Double  calcRdCostVSO ( UInt   uiBits, Dist   uiDistortion, Bool bFlag = false, DFunc eDFunc = DF_DEFAULT );
 
   // SAIT_VSO_EST_A0033
   Bool    getUseEstimatedVSD( )           { return m_bUseEstimatedVSD; };
   Void    setUseEstimatedVSD( Bool bIn )  { m_bUseEstimatedVSD = bIn; };
+
+#if JVET_Z0209
+  Bool    getUseEarlyCostDetection()         { return m_bUseEarlyCostDetection; };
+  Void    setUseEarlyCostDetection(Bool bIn) { m_bUseEarlyCostDetection = bIn; };
+#endif
 
   TComPicYuv* getVideoRecPicYuv ()                               { return m_pcVideoRecPicYuv; };
   Void        setVideoRecPicYuv ( TComPicYuv* pcVideoRecPicYuv ) { m_pcVideoRecPicYuv = pcVideoRecPicYuv; };
@@ -383,7 +404,11 @@ public:
   Int     getVSDWeight ()                 { return m_iVSDWeight; };
 
 private:
-  Dist xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD );
+  Dist xGetDistVSOMode4( Int iStartPosX, Int iStartPosY, Pel* piCur, Int iCurStride, Pel* piOrg, Int iOrgStride, UInt uiBlkWidth, UInt uiBlkHeight, Bool bSAD
+#if JVET_Z0209
+    , Double minCostVSO, Bool m_bUseEarlyCostDetection
+#endif
+    );
 
 #endif // NH_3D_VSO
 

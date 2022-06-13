@@ -1183,6 +1183,9 @@ Void TEncSearch::xIntraCodingTUBlock(       TComYuv*    pcOrgYuv,
                                             TComYuv*    pcResiYuv,
                                             Pel         resiLuma[NUMBER_OF_STORED_RESIDUAL_TYPES][MAX_CU_SIZE * MAX_CU_SIZE],
                                       const Bool        checkCrossCPrediction,
+#if JVET_Z0209
+                                            Double      minTotalCost,
+#endif
 #if NH_3D_VSO
                                             Dist&       ruiDist,
 #else
@@ -1504,6 +1507,21 @@ Void TEncSearch::xIntraCodingTUBlock(       TComYuv*    pcOrgYuv,
 
   //===== update distortion =====
 #if NH_3D_VSO // M39
+#if JVET_Z0209
+  Double minCostVSOandDepth = minTotalCost - 0;// lambda*R is not needed and set to 0
+  if ( m_pcRdCost->getUseVSO() && m_pcRdCost->getUseEarlyCostDetection() )  // VSO and EarlyCostDetection are all used
+  {
+    if ( minCostVSOandDepth <= 0 )   //early termination  lambda*R >= minTotalCost
+    {
+      ruiDist += 0;
+    }
+    else
+      ruiDist += m_pcRdCost->getDistPartVSO( pcCU, uiAbsPartIdx, bitDepth, piReco, uiStride, piOrg, uiStride, uiWidth, uiHeight, false, minCostVSOandDepth );
+  }
+  else if ( m_pcRdCost->getUseVSO() )  // VSO is used only
+    ruiDist += m_pcRdCost->getDistPartVSO( pcCU, uiAbsPartIdx, bitDepth, piReco, uiStride, piOrg, uiStride, uiWidth, uiHeight, false );
+  else
+#else
   if ( m_pcRdCost->getUseVSO() )  
   {
       ruiDist += m_pcRdCost->getDistPartVSO  ( pcCU, uiAbsPartIdx, bitDepth, piReco, uiStride, piOrg, uiStride, uiWidth, uiHeight, false );  
@@ -1511,6 +1529,7 @@ Void TEncSearch::xIntraCodingTUBlock(       TComYuv*    pcOrgYuv,
   else
 #endif
     ruiDist += m_pcRdCost->getDistPart( bitDepth, piReco, uiStride, piOrg, uiStride, uiWidth, uiHeight, compID );
+#endif
 }
 
 
@@ -1519,6 +1538,9 @@ TEncSearch::xRecurIntraCodingLumaQT(TComYuv*    pcOrgYuv,
                                     TComYuv*    pcPredYuv,
                                     TComYuv*    pcResiYuv,
                                     Pel         resiLuma[NUMBER_OF_STORED_RESIDUAL_TYPES][MAX_CU_SIZE * MAX_CU_SIZE],
+#if JVET_Z0209
+                                    Double      minTotalCost,
+#endif
 #if NH_3D_VSO
                                     Dist&        ruiDistY,
 #else
@@ -1645,7 +1667,11 @@ TEncSearch::xRecurIntraCodingLumaQT(TComYuv*    pcOrgYuv,
 
 
         pcCU->setTransformSkipSubParts ( modeId, COMPONENT_Y, uiAbsPartIdx, totalAdjustedDepthChan );
-        xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSingle, false, singleDistTmpLuma, COMPONENT_Y, rTu DEBUG_STRING_PASS_INTO(sModeString), default0Save1Load2 );
+        xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSingle, false, 
+#if JVET_Z0209
+          minTotalCost,
+#endif
+          singleDistTmpLuma, COMPONENT_Y, rTu DEBUG_STRING_PASS_INTO(sModeString), default0Save1Load2 );
 
         singleCbfTmpLuma = pcCU->getCbf( uiAbsPartIdx, COMPONENT_Y, uiTrDepth );
 
@@ -1720,7 +1746,11 @@ TEncSearch::xRecurIntraCodingLumaQT(TComYuv*    pcOrgYuv,
       //----- code luma/chroma block with given intra prediction mode and store Cbf-----
       dSingleCost   = 0.0;
 #if NH_3D
-      xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSingle, false, uiSingleDistLuma, COMPONENT_Y, rTu DEBUG_STRING_PASS_INTO(sDebug), 0, zeroResiFlag );
+      xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSingle, false, 
+#if JVET_Z0209
+        minTotalCost,
+#endif
+        uiSingleDistLuma, COMPONENT_Y, rTu DEBUG_STRING_PASS_INTO(sDebug), 0, zeroResiFlag );
 #else
       pcCU ->setTransformSkipSubParts ( 0, COMPONENT_Y, uiAbsPartIdx, totalAdjustedDepthChan );
       xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSingle, false, uiSingleDistLuma, COMPONENT_Y, rTu DEBUG_STRING_PASS_INTO(sDebug));
@@ -1789,9 +1819,17 @@ TEncSearch::xRecurIntraCodingLumaQT(TComYuv*    pcOrgYuv,
     {
       DEBUG_STRING_NEW(sChild)
 #if HHI_RQT_INTRA_SPEEDUP
-      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSplit, uiSplitDistLuma, bCheckFirst, dSplitCost, tuRecurseChild DEBUG_STRING_PASS_INTO(sChild) );
+      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSplit, 
+#if JVET_Z0209
+      MAX_DOUBLE,
+#endif
+      uiSplitDistLuma, bCheckFirst, dSplitCost, tuRecurseChild DEBUG_STRING_PASS_INTO(sChild) );
 #else
-      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSplit, uiSplitDistLuma, dSplitCost, tuRecurseChild DEBUG_STRING_PASS_INTO(sChild) );
+      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaSplit, 
+#if JVET_Z0209
+      MAX_DOUBLE,
+#endif
+      uiSplitDistLuma, dSplitCost, tuRecurseChild DEBUG_STRING_PASS_INTO(sChild) );
 #endif
       DEBUG_STRING_APPEND(sSplit, sChild)
       uiSplitCbfLuma |= pcCU->getCbf( tuRecurseChild.GetAbsPartIdxTU(), COMPONENT_Y, tuRecurseChild.GetTransformDepthRel() );
@@ -1900,7 +1938,11 @@ TEncSearch::xRecurIntraCodingLumaQT(TComYuv*    pcOrgYuv,
 
 #if NH_3D
 #if NH_3D_VSO
-Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, UInt uiPredMode )
+Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, UInt uiPredMode 
+#if JVET_Z0209
+  , Double minTotalCost
+#endif
+  )
 #else
 Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Distortion& ruiDist, Double& dRDCost, UInt uiPredMode )
 #endif
@@ -1976,6 +2018,28 @@ Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* 
   }
 
   piPred            = pcPredYuv->getAddr(COMPONENT_Y, uiAbsPartIdx );
+#if JVET_Z0209
+  //===== determine rate and r-d cost =====
+  m_pcEntropyCoder->resetBits();
+  m_pcEntropyCoder->encodeDIS(pcCU, 0, true);
+  UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+#if NH_3D_VSO
+  if (m_pcRdCost->getUseVSO())
+  {
+    Double minCostVSOandDepth = minTotalCost - m_pcRdCost->calcRdCostVSO(uiBits, 0);
+    if ( m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0 )  //early termination  lambda*R >= minTotalCost
+    {
+      ruiDist = 0;
+    }
+    else
+      ruiDist = m_pcRdCost->getDistPartVSO( pcCU, uiAbsPartIdx, pcCU->getSlice()->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA), piPred, uiStride, piOrg, uiStride, uiWidth, uiHeight, false,
+      m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE );
+}
+  else
+#endif
+    ruiDist = m_pcRdCost->getDistPart( pcCU->getSlice()->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA), piPred, uiStride, piOrg, uiStride, uiWidth, uiHeight, COMPONENT_Y );
+
+#else
   //===== determine distortion =====
 #if NH_3D_VSO
   if ( m_pcRdCost->getUseVSO() )
@@ -1988,6 +2052,7 @@ Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* 
   m_pcEntropyCoder->resetBits();
   m_pcEntropyCoder->encodeDIS( pcCU, 0, true );
   UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+#endif
 
 #if NH_3D_VSO
   if ( m_pcRdCost->getUseLambdaScaleVSO())
@@ -1998,7 +2063,11 @@ Void TEncSearch::xIntraCodingDIS( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* 
 }
 
 #if NH_3D_VSO
-Void TEncSearch::xIntraCodingSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi  )
+Void TEncSearch::xIntraCodingSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Dist&       ruiDist, Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi  
+#if JVET_Z0209
+  , Double minTotalCost
+#endif
+  )
 #else
 Void TEncSearch::xIntraCodingSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* pcOrgYuv, TComYuv* pcPredYuv, Distortion& ruiDist, Double& dRDCost, Bool bZeroResidual, Int iSDCDeltaResi  )
 #endif
@@ -2211,7 +2280,51 @@ Void TEncSearch::xIntraCodingSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* 
   { 
     delete[] pbMask; 
   }
+#if JVET_Z0209
+  //===== determine rate and r-d cost =====
+  // calculate the R first 
+  m_pcEntropyCoder->resetBits();
 
+  // encode reduced intra header
+  if ( !pcCU->getSlice()->isIntra() )
+  {
+    if (pcCU->getSlice()->getPPS()->getTransquantBypassEnabledFlag())
+    {
+      m_pcEntropyCoder->encodeCUTransquantBypassFlag(pcCU, 0, true);
+    }
+    m_pcEntropyCoder->encodeSkipFlag(pcCU, 0, true);
+    m_pcEntropyCoder->encodePredMode(pcCU, 0, true);
+  }
+
+  m_pcEntropyCoder->encodePartSize(pcCU, 0, pcCU->getDepth(0), true);
+
+  // encode pred direction + DC residual data
+  m_pcEntropyCoder->encodePredInfo(pcCU, 0);
+  m_pcEntropyCoder->encodeSDCFlag(pcCU, 0, true);
+
+  Bool bDummy = false;
+  m_pcEntropyCoder->encodeCoeff(pcCU, 0, pcCU->getDepth(0), bDummy, bDummy);
+  UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+
+  //===== determine distortion =====  
+#if NH_3D_VSO  
+  if ( m_pcRdCost->getUseVSO() )
+  {
+    Double minCostVSOandDepth = minTotalCost - m_pcRdCost->calcRdCostVSO(uiBits, 0);
+    if ( m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0 )  //early termination  lambda*R >= minTotalCost
+    {
+      ruiDist = 0;
+    }
+    else
+      ruiDist = m_pcRdCost->getDistPartVSO( pcCU, uiAbsPartIdx, bitDepthY, piPred, uiStride, piOrg, uiStride, uiWidth, uiHeight, false,
+                                            m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE );
+  }
+  else
+#endif
+  {
+    ruiDist = m_pcRdCost->getDistPart(bitDepthY, piPred, uiStride, piOrg, uiStride, uiWidth, uiHeight, COMPONENT_Y);
+  }
+#else
   //===== determine distortion =====  
 #if NH_3D_VSO  
   if( m_pcRdCost->getUseVSO() )
@@ -2247,6 +2360,7 @@ Void TEncSearch::xIntraCodingSDC( TComDataCU* pcCU, UInt uiAbsPartIdx, TComYuv* 
   Bool bDummy = false;
   m_pcEntropyCoder->encodeCoeff( pcCU, 0, pcCU->getDepth( 0 ), bDummy, bDummy );
   UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+#endif
 
 #if NH_3D_VSO
   if ( m_pcRdCost->getUseLambdaScaleVSO())
@@ -2579,7 +2693,11 @@ TEncSearch::xRecurIntraChromaCodingQT(TComYuv*    pcOrgYuv,
 
             singleDistCTmp = 0;
 
-            xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLuma, (crossCPredictionModeId != 0), singleDistCTmp, compID, TUIterator DEBUG_STRING_PASS_INTO(sDebugMode), default0Save1Load2);
+            xIntraCodingTUBlock( pcOrgYuv, pcPredYuv, pcResiYuv, resiLuma, (crossCPredictionModeId != 0), 
+#if JVET_Z0209
+              MAX_DOUBLE,
+#endif
+              singleDistCTmp, compID, TUIterator DEBUG_STRING_PASS_INTO(sDebugMode), default0Save1Load2);
             singleCbfCTmp = pcCU->getCbf( subTUAbsPartIdx, compID, uiTrDepth);
 
             if (  ((crossCPredictionModeId == 1) && (pcCU->getCrossComponentPredictionAlpha(subTUAbsPartIdx, compID) == 0))
@@ -2780,7 +2898,11 @@ Void TEncSearch::estIntraPredDIS( TComDataCU* pcCU,
       m_pcRdCost->setRenModelData( pcCU, 0, piOrg, uiStride, uiWidth, uiHeight );
     }
 #endif
-    xIntraCodingDIS(pcCU, 0, pcOrgYuv, pcPredYuv, uiDist, dCost, uiPredMode);
+    xIntraCodingDIS(pcCU, 0, pcOrgYuv, pcPredYuv, uiDist, dCost, uiPredMode
+#if JVET_Z0209
+      , dBestCost
+#endif
+      );
     // check r-d cost
     if( dCost < dBestCost )
     {
@@ -2946,6 +3068,61 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
           const Bool bUseFilter=TComPrediction::filteringIntraReferenceSamples(COMPONENT_Y, uiMode, puRect.width, puRect.height, chFmt, sps.getSpsRangeExtension().getIntraSmoothingDisabledFlag());
 
           predIntraAng( COMPONENT_Y, uiMode, piOrg, uiStride, piPred, uiStride, tuRecurseWithPU, bUseFilter, TComPrediction::UseDPCMForFirstPassIntraEstimation(tuRecurseWithPU, uiMode) );
+#if JVET_Z0209
+          UInt   iModeBits = 0;
+
+          // NB xModeBitsIntra will not affect the mode for chroma that may have already been pre-estimated.
+          iModeBits += xModeBitsIntra(pcCU, uiMode, uiPartOffset, uiDepth, CHANNEL_TYPE_LUMA);
+
+#if NH_3D_VSO // M35
+          Double dLambda;
+          if ( m_pcRdCost->getUseLambdaScaleVSO() )
+          {
+            dLambda = m_pcRdCost->getUseRenModel() ? m_pcRdCost->getLambdaVSO() : sqrtLambdaForFirstPass;
+          }
+          else
+          {
+            dLambda = m_pcRdCost->getSqrtLambda();
+          }
+          Double curOnlyRCost = (Double)iModeBits * dLambda;
+#else
+          Double curOnlyRCost = (Double)iModeBits * sqrtLambdaForFirstPass;
+#endif
+          Double minCostVSOandDepth = CandCostList[numModesForFullRD - 1] - curOnlyRCost;
+
+#if NH_3D_VSO // M34
+
+          Dist uiSad;
+          if ( m_pcRdCost->getUseVSO() )
+          {
+            if ( m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0 )//early termination  lambda*R >= minTotalCost
+            {
+              uiSad = 0;
+            }
+            else
+            {
+              if ( m_pcRdCost->getUseEstimatedVSD() )
+              {
+                uiSad = (Dist)(m_pcRdCost->getDistPartVSD(pcCU, uiPartOffset, distParam.bitDepth, piPred, uiStride, piOrg, uiStride, distParam.iCols, distParam.iRows, true, DF_VSD,
+                  m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE));
+              }
+              else
+              {
+                uiSad = m_pcRdCost->getDistPartVSO(pcCU, uiPartOffset, distParam.bitDepth, piPred, uiStride, piOrg, uiStride, distParam.iCols, distParam.iRows, true,
+                  m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE);
+              }
+            }
+          }
+          else
+          {
+            uiSad = distParam.DistFunc(&distParam);
+          }
+#else        
+          // use hadamard transform here
+          uiSad += distParam.DistFunc(&distParam);
+#endif
+          Double cost = (Double)uiSad + curOnlyRCost;
+#else
 #if NH_3D_VSO // M34
           Dist uiSad;           
           if ( m_pcRdCost->getUseVSO() )
@@ -2988,7 +3165,7 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
 #else
           Double cost      = (Double)uiSad + (Double)iModeBits * sqrtLambdaForFirstPass;
 #endif
-
+#endif
 #if DEBUG_INTRA_SEARCH_COSTS
           std::cout << "1st pass mode " << uiMode << " SAD = " << uiSad << ", mode bits = " << iModeBits << ", cost = " << cost << "\n";
 #endif
@@ -3257,7 +3434,11 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
               pcCU->setCbfSubParts(1, COMPONENT_Y, uiPartOffset, uiDepth + uiInitTrDepth);
 
               // start encoding with SDC
-              xIntraCodingSDC(pcCU, uiPartOffset, pcOrgYuv, pcPredYuv, uiPUDistY, dPUCost, ( zeroResi != 0 ), iSDCDeltaResi );
+              xIntraCodingSDC(pcCU, uiPartOffset, pcOrgYuv, pcPredYuv, uiPUDistY, dPUCost, ( zeroResi != 0 ), iSDCDeltaResi 
+#if JVET_Z0209
+                , dBestPUCost
+#endif
+                );
               if ( zeroResi == 0 && iOffset <= 3 )
               {
                 dOffsetCost [iOffset -1] = dPUCost;
@@ -3268,7 +3449,11 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
 #endif
 #if HHI_RQT_INTRA_SPEEDUP
 #if NH_3D
-              xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU, uiPUDistY, true, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sMode), (zeroResi != 0) );
+              xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU
+#if JVET_Z0209
+                , dBestPUCost
+#endif
+                , uiPUDistY, true, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sMode), (zeroResi != 0));
               if( dPUCost < dBestPUCostConv )
               {
                 uiThirdBestPUModeConv = uiSecondBestPUModeConv;
@@ -3281,7 +3466,11 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
 #endif
 #else
 #if NH_3D
-              xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU, uiPUDistY, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sMode), (zeroResi != 0) );
+              xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU
+#if JVET_Z0209
+                , dBestPUCost
+#endif
+                , uiPUDistY, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sMode), (zeroResi != 0) );
 #else
               xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU, uiPUDistY, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sMode) );
 #endif
@@ -3422,7 +3611,11 @@ TEncSearch::estIntraPredLumaQT(TComDataCU* pcCU,
       }
 #endif
 
-      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU, uiPUDistY, false, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sModeTree));
+      xRecurIntraCodingLumaQT( pcOrgYuv, pcPredYuv, pcResiYuv, resiLumaPU
+#if JVET_Z0209
+        , dBestPUCost
+#endif
+        , uiPUDistY, false, dPUCost, tuRecurseWithPU DEBUG_STRING_PASS_INTO(sModeTree));
 
       // check r-d cost
       if( dPUCost < dBestPUCost )
@@ -6058,7 +6251,11 @@ Void TEncSearch::xPatternSearchFracDIF(
 //! encode residual and calculate rate-distortion for a CU block
 Void TEncSearch::encodeResAndCalcRdInterCU( TComDataCU* pcCU, TComYuv* pcYuvOrg, TComYuv* pcYuvPred,
                                             TComYuv* pcYuvResi, TComYuv* pcYuvResiBest, TComYuv* pcYuvRec,
-                                            Bool bSkipResidual DEBUG_STRING_FN_DECLARE(sDebug) )
+                                            Bool bSkipResidual DEBUG_STRING_FN_DECLARE(sDebug) 
+#if JVET_Z0209
+                                            , Double minTotalCost
+#endif
+                                            )
 {
 #if NH_MV
   D_PRINT_INC_INDENT(g_traceModeCheck, "encodeResAndCalcRdInterCU; Skip residual: " + n2s(bSkipResidual));
@@ -6086,7 +6283,52 @@ Void TEncSearch::encodeResAndCalcRdInterCU( TComDataCU* pcCU, TComYuv* pcYuvOrg,
 #else
     Distortion distortion = 0;
 #endif
+#if JVET_Z0209
+    m_pcRDGoOnSbacCoder->load(m_pppcRDSbacCoder[pcCU->getDepth(0)][CI_CURR_BEST]);
+    m_pcEntropyCoder->resetBits();
 
+    if ( pcCU->getSlice()->getPPS()->getTransquantBypassEnabledFlag() )
+    {
+      m_pcEntropyCoder->encodeCUTransquantBypassFlag(pcCU, 0, true);
+    }
+
+    m_pcEntropyCoder->encodeSkipFlag(pcCU, 0, true);
+    m_pcEntropyCoder->encodeMergeIndex(pcCU, 0, true);
+#if NH_3D
+    m_pcEntropyCoder->encodeARPW(pcCU, 0);
+    m_pcEntropyCoder->encodeICFlag(pcCU, 0, true);
+#endif
+    UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+
+    for ( Int comp = 0; comp < numValidComponents; comp++)
+    {
+      const ComponentID compID = ComponentID(comp);
+      const UInt csx = pcYuvOrg->getComponentScaleX(compID);
+      const UInt csy = pcYuvOrg->getComponentScaleY(compID);
+#if NH_3D_VSO // M13
+      if ( m_pcRdCost->getUseVSO() )
+      {
+        Double minCostVSOandDepth = minTotalCost - m_pcRdCost->calcRdCostVSO(uiBits, 0);
+        if ( m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0 )  //early termination  lambda*R >= minTotalCost
+        {
+          distortion = 0;
+        }
+        else
+        {
+          distortion += m_pcRdCost->getDistPartVSO(pcCU, 0, sps.getBitDepth(toChannelType(compID)), pcYuvRec->getAddr(compID), pcYuvRec->getStride(compID), pcYuvOrg->getAddr(compID),
+            pcYuvOrg->getStride(compID), cuWidthPixels >> csx, cuHeightPixels >> csy, false, m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE);
+        }
+      }
+      else
+      {
+#endif
+        distortion += m_pcRdCost->getDistPart(sps.getBitDepth(toChannelType(compID)), pcYuvRec->getAddr(compID), pcYuvRec->getStride(compID), pcYuvOrg->getAddr(compID),
+          pcYuvOrg->getStride(compID), cuWidthPixels >> csx, cuHeightPixels >> csy, compID);
+#if NH_3D_VSO // MIgnore
+      }
+#endif
+    }
+#else
     for (Int comp=0; comp < numValidComponents; comp++)
     {
       const ComponentID compID=ComponentID(comp);
@@ -6122,6 +6364,7 @@ Void TEncSearch::encodeResAndCalcRdInterCU( TComDataCU* pcCU, TComYuv* pcYuvOrg,
     m_pcEntropyCoder->encodeICFlag( pcCU, 0, true );
 #endif
     UInt uiBits = m_pcEntropyCoder->getNumberOfWrittenBits();
+#endif
     pcCU->getTotalBits()       = uiBits;
     pcCU->getTotalDistortion() = distortion;
 #if NH_3D_VSO //M 14
@@ -6293,7 +6536,25 @@ Void TEncSearch::encodeResAndCalcRdInterCU( TComDataCU* pcCU, TComYuv* pcYuvOrg,
 #if NH_3D_VSO    // M22 // GT: might be removed since VSO already provided clipped distortion
     if ( m_pcRdCost->getUseVSO() )
     {
+#if JVET_Z0209
+      if (m_pcRdCost->getUseEarlyCostDetection())
+      {
+        Double minCostVSOandDepth = minTotalCost - m_pcRdCost->calcRdCostVSO(finalBits, 0);
+        if (minCostVSOandDepth <= 0)  //early termination  lambda*R >= minTotalCost
+        {
+          finalDistortion = 0;
+        }
+        else
+        {
+          finalDistortion += m_pcRdCost->getDistPartVSO(pcCU, 0, sps.getBitDepth(toChannelType(compID)), pcYuvRec->getAddr(compID), pcYuvRec->getStride(compID), pcYuvOrg->getAddr(compID), pcYuvOrg->getStride(compID), cuWidthPixels >> pcYuvOrg->getComponentScaleX(compID), cuHeightPixels >> pcYuvOrg->getComponentScaleY(compID), false, minCostVSOandDepth);
+        }
+      }
+      else {
+        finalDistortion += m_pcRdCost->getDistPartVSO(pcCU, 0, sps.getBitDepth(toChannelType(compID)), pcYuvRec->getAddr(compID), pcYuvRec->getStride(compID), pcYuvOrg->getAddr(compID), pcYuvOrg->getStride(compID), cuWidthPixels >> pcYuvOrg->getComponentScaleX(compID), cuHeightPixels >> pcYuvOrg->getComponentScaleY(compID), false);
+      }
+#else
       finalDistortion += m_pcRdCost->getDistPartVSO  ( pcCU, 0, sps.getBitDepth(toChannelType(compID)),  pcYuvRec->getAddr( compID ), pcYuvRec->getStride( compID ),  pcYuvOrg->getAddr( compID ), pcYuvOrg->getStride( compID ), cuWidthPixels >> pcYuvOrg->getComponentScaleX(compID), cuHeightPixels >> pcYuvOrg->getComponentScaleY(compID), false );
+#endif
     }
     else
     {
@@ -6329,7 +6590,11 @@ Void TEncSearch::encodeResAndCalcRdInterCU( TComDataCU* pcCU, TComYuv* pcYuvOrg,
 }
 
 #if NH_3D
-Void TEncSearch::encodeResAndCalcRdInterSDCCU( TComDataCU* pcCU, TComYuv* pcOrg, TComYuv* pcPred, TComYuv* pcResi, TComYuv* pcRec, Int uiOffest, const UInt uiDepth )
+Void TEncSearch::encodeResAndCalcRdInterSDCCU( TComDataCU* pcCU, TComYuv* pcOrg, TComYuv* pcPred, TComYuv* pcResi, TComYuv* pcRec, Int uiOffest, const UInt uiDepth 
+#if JVET_Z0209
+  , Double minTotalCost
+#endif
+  )
 {
   if( !pcCU->getSlice()->getIsDepth() || pcCU->isIntra( 0 ) )
   {
@@ -6401,7 +6666,73 @@ Void TEncSearch::encodeResAndCalcRdInterSDCCU( TComDataCU* pcCU, TComYuv* pcOrg,
     pRecCb += uiStrideC;
     pRecCr += uiStrideC;
   }
+#if JVET_Z0209
+  Bool bNonSkip = false;
+  bNonSkip |= (pcCU->getSDCSegmentDCOffset(0, 0) != 0) ? 1 : 0;
+  UInt uiBits = 0;
+  if (bNonSkip)
+  {
+    //----- determine rate
+    m_pcRDGoOnSbacCoder->load(m_pppcRDSbacCoder[pcCU->getDepth(0)][CI_CURR_BEST]);
+    xAddSymbolBitsInter(pcCU, uiBits);
+  }
+#if NH_3D_VSO
+  Dist ruiDist;
+#else
+  Distortion ruiDist;
+#endif
+  Double rdCost;
+#if NH_3D_VSO // M13
+  if (m_pcRdCost->getUseVSO())
+  {
+    Double minCostVSOandDepth = minTotalCost - m_pcRdCost->calcRdCostVSO(uiBits, 0);
+    if (m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0)  //early termination  lambda*R >= minTotalCost
+    {
+      ruiDist = 0;
+    }
+    else
+    {
+      ruiDist = m_pcRdCost->getDistPartVSO(pcCU, 0, bitDepthY, pcRec->getAddr(COMPONENT_Y), pcRec->getStride(COMPONENT_Y), pcOrg->getAddr(COMPONENT_Y), pcOrg->getStride(COMPONENT_Y), uiWidth, uiHeight, false,
+        m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE);
+    }
+  }
+  else
+  {
+#endif
+    {
+      ruiDist = m_pcRdCost->getDistPart(bitDepthY, pcRec->getAddr(COMPONENT_Y), uiRecStride, pcOrg->getAddr(COMPONENT_Y), uiOrgStride, uiWidth, uiHeight, COMPONENT_Y);
+    }
+#if NH_3D_VSO
+  }
+#endif
+  if (!bNonSkip)
+  {
+    pcCU->getTotalBits() = MAX_INT;
+    pcCU->getTotalDistortion() = MAX_INT;
+    pcCU->getTotalCost() = MAX_DOUBLE;
+  }
+  else
+  {
+    //----- determine r-d cost -----
 
+#if NH_3D_VSO //M 14
+    if (m_pcRdCost->getUseLambdaScaleVSO())
+    {
+      rdCost = m_pcRdCost->calcRdCostVSO(uiBits, ruiDist);
+    }
+    else
+#endif
+    {
+      rdCost = m_pcRdCost->calcRdCost(uiBits, ruiDist);
+    }
+
+    pcCU->getTotalBits() = m_pcEntropyCoder->getNumberOfWrittenBits();
+    pcCU->getTotalDistortion() = ruiDist;
+    pcCU->getTotalCost() = rdCost;
+
+    m_pcRDGoOnSbacCoder->store(m_pppcRDSbacCoder[pcCU->getDepth(0)][CI_TEMP_BEST]);
+  }
+#else
 #if NH_3D_VSO
     Dist ruiDist;
 #else
@@ -6456,7 +6787,7 @@ Void TEncSearch::encodeResAndCalcRdInterSDCCU( TComDataCU* pcCU, TComYuv* pcOrg,
 
     m_pcRDGoOnSbacCoder->store( m_pppcRDSbacCoder[ pcCU->getDepth( 0 ) ][ CI_TEMP_BEST ] );
   }
-
+#endif
 #if NH_3D_VSO // necessary? // M15
   // set Model
   if( !m_pcRdCost->getUseEstimatedVSD() && m_pcRdCost->getUseRenModel() )
@@ -6850,6 +7181,37 @@ Void TEncSearch::xEstimateInterResidualQT( TComYuv    *pcResi,
 #if NH_3D_VSO // M28     
                 if ( m_pcRdCost->getUseVSO() )
                 {
+#if JVET_Z0209
+                  Double nullCostY = m_pcRdCost->calcRdCostVSO(nonCoeffBits, nonCoeffDist);
+                  Double minCostVSOandDepth = nullCostY - m_pcRdCost->calcRdCostVSO(currCompBits, 0);
+                  if (m_pcRdCost->getUseEarlyCostDetection() && minCostVSOandDepth <= 0)
+                  {
+                    currCompDist = 0;
+                  }
+                  else
+                  {
+                    if (m_pcRdCost->getUseEstimatedVSD())
+                    {
+                      currCompDist = m_pcRdCost->getDistPartVSD(pcCU, uiAbsPartIdx, channelBitDepth, m_pcQTTempTComYuv[uiQTTempAccessLayer].getAddrPix(compID, tuCompRect.x0, tuCompRect.y0),
+                        m_pcQTTempTComYuv[uiQTTempAccessLayer].getStride(compID),
+                        pcResi->getAddrPix(compID, tuCompRect.x0, tuCompRect.y0),
+                        pcResi->getStride(compID),
+                        tuCompRect.width, tuCompRect.height, false, DF_VSD, m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE);
+                    }
+                    else
+                    {
+                      m_cYuvRecTemp.addClipPartLuma(channelBitDepth, &m_pcQTTempTComYuv[uiQTTempAccessLayer], pcPred, uiAbsPartIdx, tuCompRect.width);
+                      currCompDist = m_pcRdCost->getDistPartVSO(pcCU, uiAbsPartIdx, channelBitDepth,
+                        m_cYuvRecTemp.getAddr(compID, uiAbsPartIdx),
+                        m_cYuvRecTemp.getStride(compID),
+                        pcOrg->getAddr(compID, uiAbsPartIdx),
+                        pcOrg->getStride(compID),
+                        tuCompRect.width, tuCompRect.height, false, m_pcRdCost->getUseEarlyCostDetection() ? minCostVSOandDepth : MAX_DOUBLE);
+                    }
+                  }
+                }
+                else
+#else
                   if ( m_pcRdCost->getUseEstimatedVSD() )
                   {          
                     currCompDist  = m_pcRdCost->getDistPartVSD( pcCU, uiAbsPartIdx, channelBitDepth, m_pcQTTempTComYuv[uiQTTempAccessLayer].getAddrPix( compID, tuCompRect.x0, tuCompRect.y0 ),
@@ -6870,6 +7232,7 @@ Void TEncSearch::xEstimateInterResidualQT( TComYuv    *pcResi,
                   }
                 }
                 else
+#endif
 #endif
                 currCompDist = m_pcRdCost->getDistPart( channelBitDepth, m_pcQTTempTComYuv[uiQTTempAccessLayer].getAddrPix( compID, tuCompRect.x0, tuCompRect.y0 ),
                                                         m_pcQTTempTComYuv[uiQTTempAccessLayer].getStride(compID),
@@ -7906,6 +8269,23 @@ Void TEncSearch::xSearchDmmDeltaDCs( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piO
         assignBiSegDCs( piPredic, uiStride, biSegPattern, patternStride, testDC1, testDC2 );
 
         Dist uiAct4Dist = RDO_DIST_MAX;
+#if JVET_Z0209
+        if ( m_pcRdCost->getUseEarlyCostDetection() && uiBestDist <= 0 )
+        {
+          uiAct4Dist = 0;
+        }
+        else
+        {
+          if ( m_pcRdCost->getUseEstimatedVSD() )
+          {
+            uiAct4Dist = m_pcRdCost->getDistPartVSD(pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false, DF_VSD, (Double)uiBestDist);
+          }
+          else
+          {
+            uiAct4Dist = m_pcRdCost->getDistPartVSO(pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false, (Double)uiBestDist);
+          }
+        }
+#else
         if( m_pcRdCost->getUseEstimatedVSD() )
         {
           uiAct4Dist = m_pcRdCost->getDistPartVSD( pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false );
@@ -7914,7 +8294,7 @@ Void TEncSearch::xSearchDmmDeltaDCs( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piO
         {
           uiAct4Dist = m_pcRdCost->getDistPartVSO( pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false );
         }
-
+#endif
         if( uiAct4Dist < uiBestDist || uiBestDist == RDO_DIST_MAX )
         {
           uiBestDist     = uiAct4Dist;
@@ -7934,6 +8314,23 @@ Void TEncSearch::xSearchDmmDeltaDCs( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piO
         assignBiSegDCs( piPredic, uiStride, biSegPattern, patternStride, testDC1, testDC2 );
 
         Dist uiActDist = RDO_DIST_MAX;
+#if JVET_Z0209
+        if ( m_pcRdCost->getUseEarlyCostDetection() && uiBestDist <= 0 )
+        {
+          uiActDist = 0;
+        }
+        else
+        {
+          if ( m_pcRdCost->getUseEstimatedVSD() )
+          {
+            uiActDist = m_pcRdCost->getDistPartVSD(pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false, DF_VSD, (Double)uiBestDist);
+          }
+          else
+          {
+            uiActDist = m_pcRdCost->getDistPartVSO(pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false, (Double)uiBestDist);
+          }
+        }
+#else
         if( m_pcRdCost->getUseEstimatedVSD() )
         {
           uiActDist = m_pcRdCost->getDistPartVSD( pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false );
@@ -7942,7 +8339,7 @@ Void TEncSearch::xSearchDmmDeltaDCs( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piO
         {
           uiActDist = m_pcRdCost->getDistPartVSO( pcCU, uiAbsPtIdx, bitDepthY, piPredic, uiStride, piOrig, uiStride, uiWidth, uiHeight, false );
         }
-
+#endif
         if( uiActDist < uiBestDist || uiBestDist == RDO_DIST_MAX )
         {
           uiBestDist     = uiActDist;
@@ -8000,6 +8397,25 @@ Void TEncSearch::xSearchDmm1Wedge( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piRef
 
     if( m_pcRdCost->getUseVSO() )
     {
+#if JVET_Z0209
+      if (m_pcRdCost->getUseEarlyCostDetection() && uiBestDist <= 0)
+      {
+        uiActDist = 0;
+      }
+      else
+      {
+        if (m_pcRdCost->getUseEstimatedVSD())
+        {
+          uiActDist = m_pcRdCost->getDistPartVSD(pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false, DF_VSD, (Double)uiBestDist);
+        }
+        else
+        {
+          uiActDist = m_pcRdCost->getDistPartVSO(pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false, (Double)uiBestDist);
+        }
+      }
+    }
+    else
+#else
       if( m_pcRdCost->getUseEstimatedVSD() )
       {
         uiActDist = m_pcRdCost->getDistPartVSD( pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false );
@@ -8010,6 +8426,7 @@ Void TEncSearch::xSearchDmm1Wedge( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piRef
       }
     }
     else
+#endif
 #endif
     {
       uiActDist = m_pcRdCost->getDistPart( bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, COMPONENT_Y, DF_SAD );
@@ -8045,6 +8462,23 @@ Void TEncSearch::xSearchDmm1Wedge( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piRef
       Dist uiActDist = RDO_DIST_MAX;
       if( m_pcRdCost->getUseVSO() )
       {
+#if JVET_Z0209
+        if (m_pcRdCost->getUseEarlyCostDetection() && uiBestDistRef <= 0)
+        {
+          uiActDist = 0;
+        }
+        else
+        {
+          if (m_pcRdCost->getUseEstimatedVSD())
+          {
+            uiActDist = m_pcRdCost->getDistPartVSD(pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false, DF_VSD, (Double)uiBestDistRef);
+          }
+          else
+          {
+            uiActDist = m_pcRdCost->getDistPartVSO(pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false, (Double)uiBestDistRef);
+          }
+        }
+#else
         if( m_pcRdCost->getUseEstimatedVSD() )
         {
           uiActDist = m_pcRdCost->getDistPartVSD( pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false );
@@ -8053,6 +8487,7 @@ Void TEncSearch::xSearchDmm1Wedge( TComDataCU* pcCU, UInt uiAbsPtIdx, Pel* piRef
         {
           uiActDist = m_pcRdCost->getDistPartVSO( pcCU, uiAbsPtIdx, bitDepthY, piPred, uiPredStride, piRef, uiRefStride, uiWidth, uiHeight, false );
         }
+#endif
       }
       else
 #endif
