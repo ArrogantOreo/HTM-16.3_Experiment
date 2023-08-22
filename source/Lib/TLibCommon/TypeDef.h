@@ -54,7 +54,7 @@
    make HEVC_EXT=2  -> NH_MV=1 H_3D=1   --> full 3D
 */
 #ifndef HEVC_EXT
-#define HEVC_EXT                    2
+#define HEVC_EXT                    1
 #endif
 #if ( HEVC_EXT < 0 )||( HEVC_EXT > 2 )
 #error HEVC_EXT must be in the range of 0 to 2, inclusive.
@@ -63,6 +63,7 @@
 #define NH_3D          ( HEVC_EXT == 2)
 
 #define NH_MV_ALLOW_NON_CONFORMING                0   // Allow non-conforming representations formats
+#define JVET_AE0295                               1   // MV-MAIN 10 implementation
 /////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////   FIXES AND INTEGRATIONS     ////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////
