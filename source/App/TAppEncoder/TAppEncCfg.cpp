@@ -2937,18 +2937,18 @@ Void TAppEncCfg::xCheckProfiles( const TComVPS& vps )
 #endif
       {
 #if JVET_AE0295
-if(m_profiles[i]==Profile::MAIN10)
-{
-  xConfirmPara(m_bitDepthConstraints        [i] != 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
-}
-else if(m_profiles[i]==Profile::MAIN)
-{
-  xConfirmPara(m_bitDepthConstraints        [i] != 8,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
-}
-else if(m_profiles[i]==Profile::MULTIVIEWMAIN)
-{
-  xConfirmPara(m_bitDepthConstraints        [i] > 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile and Multiview Main 10.");
-}
+        if(m_profiles[i]==Profile::MAIN10)
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] != 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
+        }
+        else if(m_profiles[i]==Profile::MAIN)
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] != 8,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
+        }
+        else if(m_profiles[i]==Profile::MULTIVIEWMAIN)
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] > 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile and Multiview Main 10.");
+        }
 #else
         xConfirmPara(m_bitDepthConstraints        [i] != ((m_profiles[i]==Profile::MAIN10)?10:8), "BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
 #endif//JVET_AE0295

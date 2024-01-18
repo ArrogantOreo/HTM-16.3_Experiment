@@ -1919,6 +1919,7 @@ Void TDecTop::initFromActiveVps( const TComVPS* vps )
 
 #if !NH_MV_ALLOW_NON_CONFORMING
 #if JVET_AE0295
+      assert( profileIdc == Profile::MAIN || profileIdc == Profile::MAIN10 || profileIdc == Profile::MULTIVIEWMAIN|| profileIdc == Profile::MAIN3D );
 #else
       assert( profileIdc == Profile::MAIN || profileIdc == Profile::MULTIVIEWMAIN|| profileIdc == Profile::MAIN3D );
 #endif //JVET_AE0295
