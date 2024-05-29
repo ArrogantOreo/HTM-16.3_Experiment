@@ -75,9 +75,16 @@ enum UIProfileName // this is used for determining profile strings, where multip
   //                           If it is a RExt still picture, there is a '1' for the top digit.
 #if NH_MV
   UI_MULTIVIEWMAIN     = 6,
+#if JVET_AH0046
+  UI_MULTIVIEWEXTENDED    = 12,
+  UI_MULTIVIEWEXTENDED10  = 13,
+#else
 #if JVET_AE0295
+#if !JVET_AH0046
   UI_MULTIVIEWMAIN10     = 99,
+#endif  // !JVET_AH0046
 #endif//JVET_AE0295
+#endif  // JVET_AH0046
 #if NH_3D
   UI_MAIN3D            = 8, 
 #endif
