@@ -64,6 +64,10 @@
 
 #define NH_MV_ALLOW_NON_CONFORMING                0   // Allow non-conforming representations formats
 #define JVET_AE0295                               1   // MV-MAIN 10 implementation
+#define JVET_AH0046                               JVET_AE0295 & 1
+#if JVET_AH0046
+#define MV_EXTENDED10                             1  // (Set 1: for MV_EXTENDED10 and 0: MV_EXTENDED) && set HEVC_EXT to be 1
+#endif
 /////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////   FIXES AND INTEGRATIONS     ////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -876,6 +880,10 @@ namespace Profile
 #if NH_MV
     ,MULTIVIEWMAIN = 6,
     MAIN3D = 8,
+#if JVET_AH0046
+    MULTIVIEWEXTENDED = 12,
+    MULTIVIEWEXTENDED10 = 13,
+#endif  // JVET_AH0046
 #if NH_MV_ALLOW_NON_CONFORMING
     MULTIVIEWMAIN_NONCONFORMING = 29,
     MAIN3D_NONCONFORMING= 31,

@@ -409,9 +409,14 @@ strToUIProfileName[] =
     {"high-throughput-rext",      UI_HIGHTHROUGHPUTREXT },
 #if NH_MV
     {"multiview-main"     , UI_MULTIVIEWMAIN   },
+#if JVET_AH0046
+  {"multiview-extended"  , UI_MULTIVIEWEXTENDED   },
+  {"multiview-extended10"     , UI_MULTIVIEWEXTENDED10   },
+#else
 #if JVET_AE0295
     {"multiview-main10"     , UI_MULTIVIEWMAIN10   },
 #endif //JVET_AE0295
+#endif  // JVET_AH0046
 #if NH_3D
     {"3d-main"            , UI_MAIN3D          },
 #endif
@@ -970,7 +975,8 @@ Bool TAppEncCfg::parseCfg( Int argc, TChar* argv[] )
 #if NH_MV
   ("SourceWidth,-wdt",                                m_iSourceWidths,                            IntAry1d(1,0), "Source picture width")
   ("SourceHeight,-hgt",                               m_iSourceHeights,                           IntAry1d(1,0), "Source picture height")
-#if JVET_AE0295
+#if JVET_AH0046
+#if MV_EXTENDED10
   ("InputBitDepth",                                   tmpInputBitDepth      [CHANNEL_TYPE_LUMA  ], IntAry1d(1,10), "Bit-depth of input file")
   ("OutputBitDepth",                                  tmpOutputBitDepth     [CHANNEL_TYPE_LUMA  ], IntAry1d(1,10), "Bit-depth of output file (default:InternalBitDepth)")
   ("MSBExtendedBitDepth",                             tmpMSBExtendedBitDepth[CHANNEL_TYPE_LUMA  ], IntAry1d(1,10), "bit depth of luma component after addition of MSBs of value 0 (used for synthesising High Dynamic Range source material). (default:InputBitDepth)")
@@ -988,7 +994,17 @@ Bool TAppEncCfg::parseCfg( Int argc, TChar* argv[] )
   ("OutputBitDepthC",                                 tmpOutputBitDepth     [CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per OutputBitDepth but for chroma component. (default:InternalBitDepthC)")
   ("MSBExtendedBitDepthC",                            tmpMSBExtendedBitDepth[CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per MSBExtendedBitDepth but for chroma component. (default:MSBExtendedBitDepth)")
   ("InternalBitDepthC",                               tmpInternalBitDepth   [CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per InternalBitDepth but for chroma component. (default:InternalBitDepth)")
-#endif //JVET_AE0295
+#endif  // MV_EXTENDED10
+#else
+  ("InputBitDepth",                                   tmpInputBitDepth      [CHANNEL_TYPE_LUMA  ], IntAry1d(1,8), "Bit-depth of input file")
+  ("OutputBitDepth",                                  tmpOutputBitDepth     [CHANNEL_TYPE_LUMA  ], IntAry1d(1,0), "Bit-depth of output file (default:InternalBitDepth)")
+  ("MSBExtendedBitDepth",                             tmpMSBExtendedBitDepth[CHANNEL_TYPE_LUMA  ], IntAry1d(1,0), "bit depth of luma component after addition of MSBs of value 0 (used for synthesising High Dynamic Range source material). (default:InputBitDepth)")
+  ("InternalBitDepth",                                tmpInternalBitDepth   [CHANNEL_TYPE_LUMA  ], IntAry1d(1,0), "Bit-depth the codec operates at. (default:MSBExtendedBitDepth). If different to MSBExtendedBitDepth, source data will be converted")
+  ("InputBitDepthC",                                  tmpInputBitDepth      [CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per InputBitDepth but for chroma component. (default:InputBitDepth)")
+  ("OutputBitDepthC",                                 tmpOutputBitDepth     [CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per OutputBitDepth but for chroma component. (default:InternalBitDepthC)")
+  ("MSBExtendedBitDepthC",                            tmpMSBExtendedBitDepth[CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per MSBExtendedBitDepth but for chroma component. (default:MSBExtendedBitDepth)")
+  ("InternalBitDepthC",                               tmpInternalBitDepth   [CHANNEL_TYPE_CHROMA], IntAry1d(1,0), "As per InternalBitDepth but for chroma component. (default:InternalBitDepth)")
+#endif //JVET_AH0046 & MV_EXTENDED10
 #else
   ("SourceWidth,-wdt",                                m_iSourceWidth,                                       0, "Source picture width")
   ("SourceHeight,-hgt",                               m_iSourceHeight,                                      0, "Source picture height")
@@ -1860,11 +1876,15 @@ Bool TAppEncCfg::parseCfg( Int argc, TChar* argv[] )
 #else
     cfg_profiles = string("main main multiview-main");    
 #endif
+#if JVET_AH0046
+    fprintf(stderr, "\nWarning: No profiles given, using defaults: main main multiview-extended10 or %s", cfg_profiles.c_str() );
+#else
 #if JVET_AE0295
     fprintf(stderr, "\nWarning: No profiles given, using defaults: main main multiview-main10 or %s", cfg_profiles.c_str() );
 #else
     fprintf(stderr, "\nWarning: No profiles given, using defaults: %s", cfg_profiles.c_str() );
 #endif //JVET_AE0295
+#endif  // JVET_AH0046
     anyEmpty = true; 
   }
 
@@ -2613,12 +2633,23 @@ Void TAppEncCfg::xDeriveProfAndConstrFlags( const TComVPS& vps )
       m_profiles[i] = Profile::MULTIVIEWMAIN;
       m_onePictureOnlyConstraintFlags[i] = false;
       break;
+#if JVET_AH0046
+    case UI_MULTIVIEWEXTENDED:
+      m_profiles[i] = Profile::MULTIVIEWEXTENDED;
+      m_onePictureOnlyConstraintFlags[i] = false;
+      break;
+    case UI_MULTIVIEWEXTENDED10:
+      m_profiles[i] = Profile::MULTIVIEWEXTENDED10;
+      m_onePictureOnlyConstraintFlags[i] = false;
+      break;
+#else
 #if JVET_AE0295
     case UI_MULTIVIEWMAIN10:
       m_profiles[i] = Profile::MULTIVIEWMAIN;
       m_onePictureOnlyConstraintFlags[i] = false;
       break;
 #endif //JVET_AE0295
+#endif  // JVET_AH0046
 #if NH_3D
     case UI_MAIN3D:
       m_profiles[i] = Profile::MAIN3D;
@@ -2803,6 +2834,16 @@ Void TAppEncCfg::xDeriveProfAndConstrFlags( const TComVPS& vps )
       break;
     case Profile::MULTIVIEWMAIN:
       m_chromaFormatConstraints[i] = CHROMA_420;
+      m_bitDepthConstraints[i]     = 8;
+#if JVET_AH0046
+      case Profile::MULTIVIEWEXTENDED:
+        m_chromaFormatConstraints[i] = CHROMA_420;
+        m_bitDepthConstraints[i]     = 8;
+
+      case Profile::MULTIVIEWEXTENDED10:
+        m_chromaFormatConstraints[i] = CHROMA_420;
+        m_bitDepthConstraints[i]     = 10;
+#else
 #if JVET_AE0295
         if(UIProfile == UI_MULTIVIEWMAIN10)
         {
@@ -2815,6 +2856,7 @@ Void TAppEncCfg::xDeriveProfAndConstrFlags( const TComVPS& vps )
 #else
       m_bitDepthConstraints[i]     = 8;
 #endif // JVET_AE0295
+#endif  // JVET_AH0046
       break;
 
 #if NH_3D
@@ -2932,11 +2974,29 @@ Void TAppEncCfg::xCheckProfiles( const TComVPS& vps )
     case Profile::MAIN10:
     case Profile::MAINSTILLPICTURE:
     case Profile::MULTIVIEWMAIN:
+#if JVET_AH0046
+    case Profile::MULTIVIEWEXTENDED:
+    case Profile::MULTIVIEWEXTENDED10:
+#endif  // JVET_AH0046
 #if NH_3D
     case Profile::MAIN3D:
 #endif
       {
 #if JVET_AE0295
+#if JVET_AH0046
+        if((m_profiles[i]==Profile::MAIN10) || (m_profiles[i]==Profile::MULTIVIEWEXTENDED10))
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] != 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
+        }
+        else if(m_profiles[i]==Profile::MAIN)
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] != 8,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
+        }
+        else if((m_profiles[i]==Profile::MULTIVIEWMAIN) || (m_profiles[i]==Profile::MULTIVIEWEXTENDED))
+        {
+          xConfirmPara(m_bitDepthConstraints        [i] > 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile and Multiview Main 10.");
+        }
+#else
         if(m_profiles[i]==Profile::MAIN10)
         {
           xConfirmPara(m_bitDepthConstraints        [i] != 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
@@ -2949,6 +3009,7 @@ Void TAppEncCfg::xCheckProfiles( const TComVPS& vps )
         {
           xConfirmPara(m_bitDepthConstraints        [i] > 10,"BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile and Multiview Main 10.");
         }
+#endif  // JVET_AH0036
 #else
         xConfirmPara(m_bitDepthConstraints        [i] != ((m_profiles[i]==Profile::MAIN10)?10:8), "BitDepthConstraint must be 8 for MAIN profile, Multiview main profile, and 3D Main profile and 10 for MAIN10 profile.");
 #endif//JVET_AE0295
@@ -3030,6 +3091,10 @@ Void TAppEncCfg::xCheckProfiles( const TComVPS& vps )
     anyMultiLayerProfile = ( anyMultiLayerProfile
        
       ||  (m_profiles[i] == Profile::MULTIVIEWMAIN)
+#if JVET_AH0046
+      ||  (m_profiles[i] == Profile::MULTIVIEWEXTENDED)
+      ||  (m_profiles[i] == Profile::MULTIVIEWEXTENDED10)
+#endif  // JVET_AH0046
 #if NH_3D
       || ( m_profiles[i] == Profile::MAIN3D       )
 #endif
@@ -4515,6 +4580,19 @@ Void TAppEncCfg::xPrintProfiles()
     else
     {
 #if JVET_AE0295
+#if JVET_AH0046
+      if(m_profiles[i] == Profile::MULTIVIEWEXTENDED10 && m_bitDepthConstraints[i] == 10)
+      {
+        printf(" multiview-extended10 ");
+      }
+      else if (m_profiles[i] == Profile::MULTIVIEWEXTENDED) {
+        printf(" multiview-extended ");
+      }
+      else
+      {
+        printf(" %s ", profileToString(m_profiles[i]) );
+      }
+#else
       if(m_profiles[i] == Profile::MULTIVIEWMAIN && m_bitDepthConstraints[i] == 10)
       {
         printf(" multiview-main10 ");
@@ -4523,6 +4601,7 @@ Void TAppEncCfg::xPrintProfiles()
       {
         printf(" %s ", profileToString(m_profiles[i]) );
       }
+#endif  // JVET_AH0046
 #else
       printf(" %s ", profileToString(m_profiles[i]) );
 #endif // JVET_AE0295
