@@ -885,6 +885,7 @@ public:
   Bool  parseCfg  ( Int argc, TChar* argv[] );                ///< parse configuration file to fill member variables
 
 private:
+#if NH_MV
   Void   xConvertRepFormatParameters(
     IntAry2d& tmpPad                       ,             
     IntAry2d& tmpInputBitDepth             ,
@@ -894,6 +895,7 @@ private:
     IntAry1d& tmpInputChromaFormat         ,
     IntAry1d& tmpChromaFormat
     );
+#endif
 
   Void xGetMaxValuesOfApplicableLayers(const TComVPS& vps, Int vpsPtlIdx, Int& maxBitDepthLuma, Int& maxBitDepthChroma, ChromaFormat& maxChromaFormatIdc, Int& maxNumRefLayers);
 };// END CLASS DEFINITION TAppEncCfg

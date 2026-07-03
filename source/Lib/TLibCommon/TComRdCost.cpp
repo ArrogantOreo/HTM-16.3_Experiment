@@ -683,7 +683,7 @@ UInt TComRdCost::getDistPartVSD( TComDataCU* pcCU, UInt uiPartOffset, Int bitDep
 #if JVET_Z0209
   Int iDWeight = m_iDWeight * m_iDWeight;
   Int iVSOWeight = m_iVSDWeight * m_iVSDWeight;
-  Dist distDepth;
+  Dist distDepth = 0;
   if (m_bUseWVSO)
   {
     if (!bHAD)

@@ -656,17 +656,19 @@ Void TDecCu::xDecompressCU( TComDataCU* pCtu, UInt uiAbsPartIdx,  UInt uiDepth )
       break;
     case MODE_INTRA:
 #if NH_3D
-    if( m_ppcCU[uiDepth]->getDISFlag(0) )
-    {
-      xReconDIS( m_ppcCU[uiDepth], 0, uiDepth );
-    }
-    else if( m_ppcCU[uiDepth]->getSDCFlag(0) )
-    {
-      xReconIntraSDC( m_ppcCU[uiDepth], 0, uiDepth );
-    }
-    else
+      if( m_ppcCU[uiDepth]->getDISFlag(0) )
+      {
+        xReconDIS( m_ppcCU[uiDepth], 0, uiDepth );
+      }
+      else if( m_ppcCU[uiDepth]->getSDCFlag(0) )
+      {
+        xReconIntraSDC( m_ppcCU[uiDepth], 0, uiDepth );
+      }
+      else
 #endif
-      xReconIntraQT( m_ppcCU[uiDepth], uiDepth );
+      {
+        xReconIntraQT( m_ppcCU[uiDepth], uiDepth );
+      }
       break;
     default:
       assert(0);

@@ -1220,6 +1220,7 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
 
     /////////////////////////////////////////////////////////////////////////////////////////////////// Initial to start encoding
     Int iTimeOffset;
+    // 真实时间戳
     Int pocCurr;
     if(iPOCLast == 0) //case first frame or first top field
     {
@@ -1258,6 +1259,8 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
     // start a new access unit: create an entry in the list of output access units
     accessUnitsInGOP.push_back(AccessUnit());
     AccessUnit& accessUnit = accessUnitsInGOP.back();
+    // 读取对应帧的原始YUV数据
+    //           DPB        重构图队列            未处理帧数   时间偏移量  工作图指针   重构图白板    POC                
     xGetBuffer( rcListPic, rcListPicYuvRecOut, iNumPicRcvd, iTimeOffset, pcPic, pcPicYuvRecOut, pocCurr, isField );
 
 #if REDUCED_ENCODER_MEMORY
@@ -1272,6 +1275,7 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
 #if NH_MV
     m_pcSliceEncoder->initEncSlice ( pcPic, iPOCLast, pocCurr, iGOPid, pcSlice, m_pcEncTop->getVPS(), getLayerId(), isField  );
 #else
+    //初始化Slice配置参数         工作图指针 上一帧编码POC POC GOP编码顺序编号 Slice头指针
     m_pcSliceEncoder->initEncSlice ( pcPic, iPOCLast, pocCurr, iGOPid, pcSlice, isField );
 #endif
 
@@ -1382,7 +1386,8 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
     {
       pcSlice->createExplicitReferencePictureSetFromReference(rcListPic, pcSlice->getRPS(), pcSlice->isIRAP(), m_iLastRecoveryPicPOC, m_pcCfg->getDecodingRefreshType() == 3, m_pcCfg->getEfficientFieldIRAPEnabled());
     }
-
+    // 构建参考帧列表 (RPL)
+    // 决定这帧画面在做运动估计时，去历史缓存里找哪几张图作为参考。
     pcSlice->applyReferencePictureSet(rcListPic, pcSlice->getRPS());
 
     if(pcSlice->getTLayer() > 0
@@ -1733,6 +1738,14 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
     Int actualTotalBits      = 0;
     Int estimatedBits        = 0;
     Int tmpBitsBeforeWriting = 0;
+    // =======================================================
+    // ⚠️ 4. 【危险区：码率控制 (Rate Control)】
+    // =======================================================
+    // [ROI 痛点]：如果你在 .cfg 文件里开启了 RateControl=1，
+    // 这里会根据全局预算，强行计算出一个 estQP，并通过 resetQP() 覆盖掉基础配置。
+    // 极度危险：RC 的天性是“平摊码率”。如果你在底层 CTU 强行降低了 ROI 区域的 QP，
+    // 导致耗费了过多码率，RC 会在这里立刻察觉，并在下一帧把全局 QP 狂拉上去进行“惩罚”。
+    // [建议]：在验证 ROI 算法初期，一定要关闭 Rate Control，使用固定 Base QP 跑！
     if ( m_pcCfg->getUseRateCtrl() ) // TODO: does this work with multiple slices and slice-segments?
     {
       Int frameLevel = m_pcRateCtrl->getRCSeq()->getGOPID2Level( iGOPid );
@@ -1841,7 +1854,7 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
 
       sliceQP = Clip3( -pcSlice->getSPS()->getQpBDOffset(CHANNEL_TYPE_LUMA), MAX_QP, sliceQP );
       m_pcRateCtrl->getRCPic()->setPicEstQP( sliceQP );
-
+      //                      工作图指针 SliceQP  
       m_pcSliceEncoder->resetQP( pcPic, sliceQP, lambda );
     }
 
@@ -1876,10 +1889,14 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
       const UInt numberOfCtusInFrame=pcPic->getPicSym()->getNumberOfCtusInFrame();
       pcSlice->setSliceCurStartCtuTsAddr( 0 );
       pcSlice->setSliceSegmentCurStartCtuTsAddr( 0 );
-
+      // 
       for(UInt nextCtuTsAddr = 0; nextCtuTsAddr < numberOfCtusInFrame; )
       {
+        // 预压缩(收集统计信息)
         m_pcSliceEncoder->precompressSlice( pcPic );
+        // 4. 【产线启动：compressSlice】
+        // 它调用 m_pcSliceEncoder->compressSlice，进而调用 compressCtu。
+        // ROI 编码影响：一旦执行到这里，你的 ROI 改 QP 逻辑（在 compressCtu/xCompressCU 中）就开始生效了。
         m_pcSliceEncoder->compressSlice   ( pcPic, false, false );
 
         const UInt curSliceSegmentEnd = pcSlice->getSliceSegmentCurEndCtuTsAddr();
@@ -1937,10 +1954,20 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
       applyDeblockingFilterMetric(pcPic, uiNumSliceSegments);
       }
     }
+    // =======================================================
+    // 6. 【后处理：环路滤波 (De-blocking) 与 SAO】
+    // =======================================================
+    // 画面压完后满是马赛克方块效应，这里进行平滑滤波。
+    // [ROI 现象]：如果你把背景的 QP 设得极高（比如 50），背景会糊成巨大的色块。
+    // 这里的滤波器会去抹平 ROI 和 高QP背景 之间的锐利边界，使其过渡自然一点。
     m_pcLoopFilter->loopFilterPic( pcPic );
 
     /////////////////////////////////////////////////////////////////////////////////////////////////// File writing
     // Set entropy coder
+    // // =======================================================
+    // 7. 【码流封装 (Entropy Coding & NALU)】
+    // =======================================================
+    // 把底层算出来的二进制 0101 数据，封装成网络抽象层单元 (NALU)，准备写入 .bin 文件。
     m_pcEntropyCoder->setEntropyCoder   ( m_pcCavlcCoder );
 
     // write various parameter sets
@@ -2174,6 +2201,7 @@ Void TEncGOP::compressGOP( Int iPOCLast, Int iNumPicRcvd, TComList<TComPic*>& rc
 
     Double PSNR_Y;
 #if JVET_F0064_MSSSIM
+    // 计算PSNR MSE SSIM 后续在这里添加ROI区域的PSNR
     xCalculateAddPSNRs( isField, isTff, iGOPid, pcPic, accessUnit, rcListPic, dEncTime, snr_conversion, printFrameMSE, printMSSSIM, &PSNR_Y );
 #else
     xCalculateAddPSNRs( isField, isTff, iGOPid, pcPic, accessUnit, rcListPic, dEncTime, snr_conversion, printFrameMSE, &PSNR_Y );

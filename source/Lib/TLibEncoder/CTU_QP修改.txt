@@ -1,0 +1,51 @@
+Void TEncCu::compressCtu( TComDataCU* pCtu )
+{
+  //获取当前处理帧号对应POC
+  Int currentPOC = pCtu->getPic()->getPOC();
+  //如果POC发生改变读取txt文件
+  if(currentPOC!=last_load_poc){
+  char filename[265];
+  sprintf(filename,"/home/nex/Autonomous_Driving_Video_Coding/ROI/roi_labels/frame_%04d.txt",currentPOC);
+  }
+  File* fp=fopen(filename,"r");
+  for(int i=0;i<15；i++){
+     for(int j=0;j<25;j++){
+	    if(fscanf(fp,"%d"),&roi_matrix[i][j])!=1){
+		  roi_martix[i][j]=0;
+		}
+    }
+  }
+  // initialize CU data
+  m_ppcBestCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
+  m_ppcTempCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
+
+  m_bEncodeDQP = false;
+
+#if NH_3D
+  m_ppcWeightedTempCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
+#endif
+
+#if KWU_RC_MADPRED_E0227
+  m_LCUPredictionSAD = 0;
+  m_addSADDepth      = 0;
+  m_temporalSAD      = 0;
+  m_spatialSAD       = 0;
+#endif
+
+  // analysis of CU
+  DEBUG_STRING_NEW(sDebug)
+
+  xCompressCU( m_ppcBestCU[0], m_ppcTempCU[0], 0 DEBUG_STRING_PASS_INTO(sDebug) );
+  DEBUG_STRING_OUTPUT(std::cout, sDebug)
+
+
+#if ADAPTIVE_QP_SELECTION
+  if( m_pcEncCfg->getUseAdaptQpSelect() )
+  {
+    if(pCtu->getSlice()->getSliceType()!=I_SLICE) //IIII
+    {
+      xCtuCollectARLStats( pCtu );
+    }
+  }
+#endif
+}

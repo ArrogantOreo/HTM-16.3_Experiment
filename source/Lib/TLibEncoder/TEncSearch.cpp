@@ -5748,6 +5748,8 @@ Void TEncSearch::xTZSearch( const TComDataCU* const pcCU,
   cStruct.iYStride    = iRefStride;
   cStruct.piRefY      = piRefY;
   cStruct.uiBestSad   = MAX_UINT;
+  cStruct.iBestX = 0;
+  cStruct.iBestY = 0;
 
   // set rcMv (Median predictor) as start point and as best point
   xTZSearchHelp( pcPatternKey, cStruct, rcMv.getHor(), rcMv.getVer(), 0, 0 );
@@ -7241,13 +7243,15 @@ Void TEncSearch::xEstimateInterResidualQT( TComYuv    *pcResi,
                                                         tuCompRect.width, tuCompRect.height, compID);
 
 #if NH_3D_VSO // M NEW01
-               if ( m_pcRdCost->getUseLambdaScaleVSO() )
-               {
-                 currCompCost = m_pcRdCost->calcRdCostVSO(currCompBits, currCompDist);
-               }
-               else
+                if ( m_pcRdCost->getUseLambdaScaleVSO() )
+                {
+                  currCompCost = m_pcRdCost->calcRdCostVSO(currCompBits, currCompDist);
+                }
+                else
 #endif
-                currCompCost = m_pcRdCost->calcRdCost(currCompBits, currCompDist);
+                {
+                  currCompCost = m_pcRdCost->calcRdCost(currCompBits, currCompDist);
+                }
                   
                 if (pcCU->isLosslessCoded(0))
                 {

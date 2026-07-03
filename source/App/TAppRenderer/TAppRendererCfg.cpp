@@ -498,11 +498,18 @@ Void TAppRendererCfg::xAddNumberToFileName( TChar* pchSourceFileName, TChar*& rp
 
   size_t iCharsToPlaceHolder = pchPlaceHolder - pchSourceFileName;
   size_t iCharsToEnd         = iInLength      - iCharsToPlaceHolder;
-
+#if (defined(__GNUC__) && !defined(__clang__))
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-truncation"
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+#endif
   strncpy(rpchTargetFileName                               , pchSourceFileName                      , iCharsToPlaceHolder);
   strncpy(rpchTargetFileName+iCharsToPlaceHolder           , pchNumberBuffer                        , iAddLength         );
   strncpy(rpchTargetFileName+iCharsToPlaceHolder+iAddLength, pchSourceFileName+iCharsToPlaceHolder+1, iCharsToEnd-1      );
+#if (defined(__GNUC__) && !defined(__clang__))
+#pragma GCC diagnostic pop
   rpchTargetFileName[iInLength+iAddLength-1] = '\0';
+#endif
 }
 
 Void TAppRendererCfg::xGetMaxPrecision( IntAry1d aiIn, Int& iPrecBefore, Int& iPrecAfter )

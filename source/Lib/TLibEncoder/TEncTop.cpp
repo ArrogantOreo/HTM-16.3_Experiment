@@ -252,7 +252,7 @@ Void TEncTop::init(Bool isFieldCoding)
   }
 #else
   xInitSPS( sps0 );
-  xInitVPS((*m_cVPS), sps0);
+  xInitVPS(m_cVPS, sps0);
 #endif
 
   if (m_RCCpbSaturationEnabled)
@@ -458,7 +458,7 @@ Void TEncTop::deletePicBuffer()
 #if NH_MV
 Void TEncTop::encode( Bool flush, TComPicYuv* pcPicYuvOrg, TComPicYuv* pcPicYuvTrueOrg, const InputColourSpaceConversion snrCSC, TComList<TComPicYuv*>& rcListPicYuvRecOut, std::list<AccessUnit>& accessUnitsOut, Int& iNumEncoded, Int gopId )
 {
-#else
+#else //              EOF                     YUV工作原图              YUV绝对原图                                                                       向外输出重构图的链表            向外输出二进制 NALU 码流的链表      已编码帧数
 Void TEncTop::encode( Bool flush, TComPicYuv* pcPicYuvOrg, TComPicYuv* pcPicYuvTrueOrg, const InputColourSpaceConversion snrCSC, TComList<TComPicYuv*>& rcListPicYuvRecOut, std::list<AccessUnit>& accessUnitsOut, Int& iNumEncoded )
 {
 #endif
@@ -474,33 +474,55 @@ Void TEncTop::encode( Bool flush, TComPicYuv* pcPicYuvOrg, TComPicYuv* pcPicYuvT
   {
     m_cGOPEncoder.initGOP(m_iPOCLast, m_iNumPicRcvd, *(m_ivPicLists->getSubDpb( getLayerId(), false )), rcListPicYuvRecOut, accessUnitsOut);  
 #else
+  // ========================================================================= 
+  // 阶段 1：数据的“入库与安检”（装载到 TComPic 容器）
+  // =========================================================================
   if (pcPicYuvOrg != NULL)
   {
     // get original YUV
+    // 读取原始图指针
     TComPic* pcPicCurr = NULL;
 
-    Int ppsID=-1; // Use default PPS ID
+    Int ppsID=-1; // Use default PPS ID 使用默认的图像参数集 (PPS) ID
     if (getWCGChromaQPControl().isEnabled())
     {
       ppsID=getdQPs()[ m_iPOCLast+1 ];
     }
+    // 🌟 关键动作：向 DPB（解码图片缓存池）申请一个新的内部图片框架 TComPic
     xGetNewPicBuffer( pcPicCurr, ppsID );
+    // 将 App 层的裸 YUV 数据，物理拷贝到刚刚申请的内部容器 pcPicCurr 中
+    // 工作原图
     pcPicYuvOrg->copyToPic( pcPicCurr->getPicYuvOrg() );
+    // 计算原图
     pcPicYuvTrueOrg->copyToPic( pcPicCurr->getPicYuvTrueOrg() );
 
     // compute image characteristics
+    // 如果开启了自适应 QP (Adaptive QP)，在压缩前先对这帧图像的画面复杂度做个预分析
     if ( getUseAdaptiveQP() )
     {
       m_cPreanalyzer.xPreanalyze( dynamic_cast<TEncPic*>( pcPicCurr ) );
     }
   }
-
+  // =========================================================================
+  // 阶段 2：极其关键的“拦路虎”（GOP 帧数拦截逻辑）
+  // =========================================================================
+  // 这里解释了为什么“输入 1 帧，往往输出 0 帧”！
+  // 条件解释：
+  // 1. m_iNumPicRcvd == 0：当前肚子里一帧都没收到。
+  // 2. !flush：还没到视频结尾。
+  // 3. m_iNumPicRcvd != m_iGOPSize：收到的帧数还没凑够一个 GOP 的大小！
   if ((m_iNumPicRcvd == 0) || (!flush && (m_iPOCLast != 0) && (m_iNumPicRcvd != m_iGOPSize) && (m_iGOPSize != 0)))
   {
+    // 如果没凑够一个 GOP，直接拒绝开工！
+    // 告诉外层 App：“我这次压了 0 帧，你再去读下一帧进来凑数！”
     iNumEncoded = 0;
     return;
   }
 #endif
+  // =========================================================================
+  // 阶段 3：凑够人数，正式移交指挥权给 TEncGOP
+  // =========================================================================
+  // 如果开启了码率控制 (Rate Control)，初始化这一批 GOP 的码率分配目标
   if ( m_RCEnableRateControl )
   {
     m_cRateCtrl.initRCGOP( m_iNumPicRcvd );
@@ -514,6 +536,9 @@ Void TEncTop::encode( Bool flush, TComPicYuv* pcPicYuvOrg, TComPicYuv* pcPicYuvT
 #else
   // compress GOP
 #if JVET_F0064_MSSSIM
+  // 🚀 终极传递！车间主任 TEncTop 正式把这一批凑够的帧（或者 Flush 时剩下的残帧）
+  // 打包踢给下一层：图像组压缩器 (TEncGOP)
+  //                       POC序号      待压帧数    图像链表(原图+重构图)  重构图出口     网络二进制码流                 色彩空间     均方误差        结构相似性
   m_cGOPEncoder.compressGOP(m_iPOCLast, m_iNumPicRcvd, m_cListPic, rcListPicYuvRecOut, accessUnitsOut, false, false, snrCSC, m_printFrameMSE, m_printMSSSIM);
 #else
   m_cGOPEncoder.compressGOP(m_iPOCLast, m_iNumPicRcvd, m_cListPic, rcListPicYuvRecOut, accessUnitsOut, false, false, snrCSC, m_printFrameMSE);
@@ -667,13 +692,12 @@ Void TEncTop::xGetNewPicBuffer ( TComPic*& rpcPic, Int ppsId )
     assert( sps.getSPSId() == pps.getSPSId() );
   }
 #else
-  const TComSPS *pSPS=m_spsMap.getPS(pps.getSPSId());
   // At this point, the SPS and PPS can be considered activated - they are copied to the new TComPic.
   const TComPPS *pPPS=(ppsId<0) ? m_ppsMap.getFirstPS() : m_ppsMap.getPS(ppsId);
   assert (pPPS!=0);
   const TComPPS &pps=*pPPS;
-  assert (pSPS!=0);
 
+  const TComSPS *pSPS=m_spsMap.getPS(pps.getSPSId());
   assert (pSPS!=0);
   const TComSPS &sps=*pSPS;
 
@@ -726,7 +750,11 @@ Void TEncTop::xGetNewPicBuffer ( TComPic*& rpcPic, Int ppsId )
     {
       // the IDs differ - free up an entry in the list, and then create a new one, as with the case where the max buffering state has not been reached.
       delete rpcPic;
+#if NH_MV
       cListPic.erase(iterPic);
+#else
+      m_cListPic.erase(iterPic);
+#endif
       rpcPic=0;
     }
   }
@@ -1169,7 +1197,7 @@ Void TEncTop::xInitHrdParameters(TComSPS &sps)
 }
 
 
-Void TEncTop::xInitPPS(TComPPS &pps, const TComSPS &sps) const
+Void TEncTop::xInitPPS(TComPPS &pps, const TComSPS &sps)
 {
 
   // pps ID already initialised.

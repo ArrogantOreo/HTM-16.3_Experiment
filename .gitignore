@@ -1,0 +1,21 @@
+# 忽略所有 YUV 和 bin 文件
+*.yuv
+*.bin
+
+# 忽略编译生成文件夹和可执行文件
+/build/
+/bin/
+/lib/
+*.exe
+
+# 忽略日志文件
+*.log
+
+# 忽略其他不必要的文件
+core
+deploy
+*.sdf
+*.suo
+*.pyc
+.vs/
+.vscode/

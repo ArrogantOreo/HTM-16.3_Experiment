@@ -82,7 +82,7 @@ protected:
 #endif
 
 #if NH_MV
-  std::vector<TChar*> m_pchReconFiles;                ///< array of output reconstruction file name create from output reconstruction file name
+  std::vector<std::string> m_pchReconFiles;                ///< array of output reconstruction file name create from output reconstruction file name
 
   std::vector<Int> m_targetOptLayerSetInd;            ///< target output layer set indices (multiple decoding when more than one element, e.g. for additional layer sets)
   Int           m_targetOptLayerSetIdx;               ///< current target output layer set index
@@ -104,7 +104,7 @@ protected:
   Bool          m_depth420OutputFlag;                   ///< output depth layers in 4:2:0
 #endif
 
-  Void xAppendToFileNameEnd( const TChar* pchInputFileName, const TChar* pchStringToAppend, TChar*& rpchOutputFileName); ///< create filenames
+  std::string xAppendLayerIdToFileName(std::string fileName, Int layerId);
 #endif
 
 public:

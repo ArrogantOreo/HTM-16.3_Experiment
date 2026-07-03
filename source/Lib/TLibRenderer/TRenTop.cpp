@@ -603,13 +603,14 @@ Void TRenTop::xShiftPlanePixelsLinReal( PelImagePlane** apcInputPlanes, PelImage
   if ( m_iInterpolationMode == eRenIntFEM )
   {
     AOT( uiNumberOfPlanes > cuiMaxPlaneNum );
+    AOT( uiNumberOfPlanes < 1 );
     for ( UInt uiCurPlane = 0; uiCurPlane < uiNumberOfPlanes; uiCurPlane++ )
     {
       apcDiffPlane[uiCurPlane] = new IntImagePlane( iWidth, iHeight, apcInputPlanes[uiCurPlane]->getPad());
       TRenFilter<REN_BIT_DEPTH>::diffHorSym(apcInputPlanes[uiCurPlane] , apcDiffPlane[uiCurPlane]);
       ppiDiffPlanes[uiCurPlane] = apcDiffPlane[uiCurPlane]->getPlaneData();
+      iDiffStride = apcDiffPlane[0]->getStride();
     }
-    iDiffStride = apcDiffPlane[0]->getStride();
   }
   ///// FEM Stuff End /////
 

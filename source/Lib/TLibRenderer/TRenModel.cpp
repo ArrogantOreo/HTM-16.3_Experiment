@@ -636,7 +636,7 @@ TRenModel::getDist( Int iStartPosX, Int iStartPosY, Int iWidth, Int iHeight, Int
       iDist += m_apcCurRenModels[iModelNum]->getDistVideo(m_aiCurPosInModels[iModelNum], m_iCurrentPlane, iStartPosX, iStartPosY, iWidth, iHeight, iStride, piNewData);
     }
     distVSO = m_iNumOfCurRenModels > 0 ? (iDist + (m_iNumOfCurRenModels >> 1)) / m_iNumOfCurRenModels : 0;
-    Double curWeightVSOCost = 100 * distVSO;
+    Double curWeightVSOCost = (Double) 100 * distVSO;
     if (m_bUseEarlyCostDetection && (curWeightVSOCost > minCostVSO))  // early termination
     {
       break;

@@ -826,8 +826,9 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
 {
   // if bCompressEntireSlice is true, then the entire slice (not slice segment) is compressed,
   //   effectively disabling the slice-segment-mode.
-
+  // Slice从第几个CTU开始
   UInt   startCtuTsAddr;
+  // Slice从第几个CTU结束
   UInt   boundingCtuTsAddr;
   TComSlice* const pcSlice            = pcPic->getSlice(getSliceIdx());
   pcSlice->setSliceSegmentBits(0);
@@ -839,11 +840,15 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
   }
 
   // initialize cost values - these are used by precompressSlice (they should be parameters).
+  // 记录消耗比特
   m_uiPicTotalBits  = 0;
+  // 记录代价
   m_dPicRdCost      = 0; // NOTE: This is a write-only variable!
+  // POC（图像顺序计数）差值
   m_uiPicDist       = 0;
 
   m_pcEntropyCoder->setEntropyCoder   ( m_pppcRDSbacCoder[0][CI_CURR_BEST] );
+  //重置概率模型
   m_pcEntropyCoder->resetEntropy      ( pcSlice );
 
   TEncBinCABAC* pRDSbacCoder = (TEncBinCABAC *) m_pppcRDSbacCoder[0][CI_CURR_BEST]->getEncBinIf();
@@ -932,11 +937,15 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
   Int iLastPosY = -1;
 #endif
 
+  // 光栅扫描遍历全图的每一个 CTU (默认 64x64) 开始处理CTU
   for( UInt ctuTsAddr = startCtuTsAddr; ctuTsAddr < boundingCtuTsAddr; ++ctuTsAddr )
   {
+    // 获取当前 CTU 在光栅扫描地址
     const UInt ctuRsAddr = pcPic->getPicSym()->getCtuTsToRsAddrMap(ctuTsAddr);
     // initialize CTU encoder
+    // CTU的数据结构体指针指向当前CTU物理地址
     TComDataCU* pCtu = pcPic->getCtu( ctuRsAddr );
+    // 初始化当前CTU
     pCtu->initCtu( pcPic, ctuRsAddr );
 #if NH_3D_VSO
     if ( m_pcRdCost->getUseRenModel() )
@@ -988,8 +997,15 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
                                                                      // is reset to a known state before every decision process.
 
     ((TEncBinCABAC*)m_pcRDGoOnSbacCoder->getEncBinIf())->setBinCountingEnableFlag(true);
-
+    // -----------------------------------------------------------------------------
+    // ⚠️ 【码率控制 (Rate Control) 再次干预】
+    // 在 GOP 层 RC 分配了整帧的目标码率，在这里，RC 会细化到每一个 CTU！
+    // 它会根据之前的消耗情况，动态计算当前 CTU 该用什么 QP (estQP)。
+    // [ROI 关联]：如果你开启了 RC，这里算出的 estQP 会覆盖掉基础 QP。
+    // 这会导致你在底层 xCompressCU 里做的 ROI QP 偏置产生不可控的波动。
+    // -----------------------------------------------------------------------------
     Double oldLambda = m_pcRdCost->getLambda();
+    // 不开码流控制就不会进入自适应QP优化
     if ( m_pcCfg->getUseRateCtrl() )
     {
       Int estQP        = pcSlice->getSliceQp();
@@ -1056,13 +1072,14 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
     }
 
     // run CTU trial encoder
+    // 跳入CTU进行操作
     m_pcCuEncoder->compressCtu( pCtu );
 
 
     // All CTU decisions have now been made. Restore entropy coder to an initial stage, ready to make a true encode,
     // which will result in the state of the contexts being correct. It will also count up the number of bits coded,
     // which is used if there is a limit of the number of bytes per slice-segment.
-
+    // 决策完成后，必须把 CABAC 概率模型恢复到决定前的状态，准备写入真实的码流
     m_pcEntropyCoder->setEntropyCoder ( m_pppcRDSbacCoder[0][CI_CURR_BEST] );
     m_pcEntropyCoder->setBitstream( &tempBitCounter );
     pRDSbacCoder->setBinCountingEnableFlag( true );
@@ -1070,6 +1087,11 @@ Void TEncSlice::compressSlice( TComPic* pcPic, const Bool bCompressEntireSlice, 
     pRDSbacCoder->setBinsCoded( 0 );
 
     // encode CTU and calculate the true bit counters.
+    // =============================================================================
+    // 📦 5. 【执行阶段：真实编码 (写入二进制)】
+    // =============================================================================
+    // 按照刚才 compressCtu 选出的最佳模式，把运动向量、残差、划分标志
+    // 真正地通过 CABAC 变成 0101 的二进制流。
     m_pcCuEncoder->encodeCtu( pCtu );
 
 

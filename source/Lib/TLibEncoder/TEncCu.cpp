@@ -40,10 +40,16 @@
 #include "TEncCu.h"
 #include "TEncAnalyze.h"
 #include "TLibCommon/Debug.h"
+#include <fstream>
+#include <iostream>
 
 #include <cmath>
 #include <algorithm>
 using namespace std;
+
+//帧级别TXT矩阵急速加载与查表
+static int last_loaded_poc=-1;
+static int roi_matrix[113][200]={0};
 
 //! \ingroup TLibEncoder
 //! \{
@@ -277,9 +283,92 @@ Void TEncCu::init( TEncTop* pcEncTop )
  */
 Void TEncCu::compressCtu( TComDataCU* pCtu )
 {
+  //获取当前处理的帧号 对齐视频播放顺序
+  Int currentPOC = pCtu->getPic()->getPOC();
+
+  //帧号发生变化，才读取txt文件
+  if(currentPOC!=last_loaded_poc){
+    char filename[256];
+    sprintf(filename,"/home/nex/Autonomous_Driving_Video_Coding/ROI/roi_labels_8x8/frame_%04d.txt",currentPOC);
+    FILE* fp=fopen(filename,"r");
+    if(fp){
+      for(int i=0;i<113;i++){
+        for(int j=0;j<200;j++){
+          if (fscanf(fp, "%d", &roi_matrix[i][j]) != 1) {
+              // 如果读取失败（比如文件格式不对），默认把它当成非 ROI 背景块，防止程序崩溃
+              roi_matrix[i][j] = 0; 
+          }
+        }
+      }
+      fclose(fp);
+      printf("[ROI] Successfully loaded ROI Matrix for Frame %d\n",currentPOC);
+    }
+    else{
+      //打不开文件
+      printf("[ROI Warning] Cannot open %s, fallback to normal encoding.\n", filename);
+    }
+    last_loaded_poc = currentPOC;
+  }
+
+  //获取当前Slice片ID
+  TComSlice* originSlice=pCtu->getSlice();
+  //备份Slice的QP和λ
+  Int originSliceQP=originSlice->getSliceQp();
+  // λ要在率失真结构体去读
+  // Double originSliceLambda=m_pcRdCost->getLambda();
+
+  //读取当前CTU所在113x200矩阵的行列
+  Int matrix_x=pCtu->getCUPelX()/8;
+  Int matrix_y=pCtu->getCUPelY()/8;
+
+  //保证边界不溢出
+  Int end_matrix_x=std::min(200,matrix_x+8);
+  Int end_matrix_y=std::min(113,matrix_y+8);
+
+  //统计当前CTU中8x8的矩形个数
+  Int roi_block_count=0;
+  for(int y=matrix_y;y<end_matrix_y;y++){
+    for(int x=matrix_x;x<end_matrix_x;x++){
+      if(roi_matrix[y][x] == 1){
+        roi_block_count++;
+      }
+    }
+  }
+
+  // 设定目标QP
+  Int TargetQP = originSliceQP;
+  Bool isROI = (roi_block_count > 9); // 👇 新增标志位
+
+  if(isROI){
+    TargetQP = originSliceQP - 12;
+    isROI = true;
+  }
+  else{
+    TargetQP = originSliceQP + 12;
+  }
+  // 确保TargetQP在正常取值范围内
+  TargetQP = std::max(0,std::min(51,TargetQP));
+
+  //修改Slice的QP值
+  originSlice->setSliceQp(TargetQP);
+  //修改Slice的λ值 用相对缩放公式重新计算λ
+  // Double qp_diff=(Double)(TargetQP-originSliceQP);
+  // Double newLambda=originSliceLambda*pow(2.0,qp_diff/3.0);
+  // m_pcRdCost->setLambda(newLambda,originSlice->getSPS()->getBitDepths());
+  // 👇👇👇 【修改点 1：用这一行原生代码，替换掉你原来的 newLambda 计算和 setLambda】 👇👇👇
+  getSliceEncoder()->updateLambda(originSlice, TargetQP);
+
   // initialize CU data
   m_ppcBestCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
   m_ppcTempCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
+  // 👇👇👇 你的代码漏掉了这段！这是逼迫编码器老实干活的“鞭子” 👇👇👇
+  if (isROI) {
+      m_pcEncCfg->setUseEarlySkipDetection(false);
+      m_pcEncCfg->setUseCbfFastMode(false);
+      m_pcEncCfg->setUseEarlyCU(false);
+  }
+
+  m_bEncodeDQP = false;
 
 #if NH_3D
   m_ppcWeightedTempCU[0]->initCtu( pCtu->getPic(), pCtu->getCtuRsAddr() );
@@ -297,6 +386,19 @@ Void TEncCu::compressCtu( TComDataCU* pCtu )
 
   xCompressCU( m_ppcBestCU[0], m_ppcTempCU[0], 0 DEBUG_STRING_PASS_INTO(sDebug) );
   DEBUG_STRING_OUTPUT(std::cout, sDebug)
+
+  //恢复Slice的QP值和λ值，防止修改后污染其他CTU
+  originSlice->setSliceQp(originSliceQP);
+  getSliceEncoder()->updateLambda(originSlice, originSliceQP);
+
+  // 👇👇👇 压完 ROI 记得把“鞭子”收回来，让背景能正常提速跳过 👇👇👇
+  if (isROI) {
+      m_pcEncCfg->setUseEarlySkipDetection(true); 
+      m_pcEncCfg->setUseCbfFastMode(true);
+      m_pcEncCfg->setUseEarlyCU(true);
+  }
+
+
 
 #if ADAPTIVE_QP_SELECTION
   if( m_pcEncCfg->getUseAdaptQpSelect() )
@@ -1248,13 +1350,15 @@ Void TEncCu::xCompressCU( TComDataCU*& rpcBestCU, TComDataCU*& rpcTempCU, const 
       rpcBestCU->getTotalBits() += m_pcEntropyCoder->getNumberOfWrittenBits(); // split bits
       rpcBestCU->getTotalBins() += ((TEncBinCABAC *)((TEncSbac*)m_pcEntropyCoder->m_pcEntropyCoderIf)->getEncBinIf())->getBinsCoded();
 #if NH_3D_VSO // M8
-    if ( m_pcRdCost->getUseLambdaScaleVSO() )    
-    {
-      rpcBestCU->getTotalCost()  = m_pcRdCost->calcRdCostVSO( rpcBestCU->getTotalBits(), rpcBestCU->getTotalDistortion() );    
-    }
-    else
+      if ( m_pcRdCost->getUseLambdaScaleVSO() )    
+      {
+        rpcBestCU->getTotalCost()  = m_pcRdCost->calcRdCostVSO( rpcBestCU->getTotalBits(), rpcBestCU->getTotalDistortion() );    
+      }
+      else
 #endif
-      rpcBestCU->getTotalCost()  = m_pcRdCost->calcRdCost( rpcBestCU->getTotalBits(), rpcBestCU->getTotalDistortion() );
+      {
+        rpcBestCU->getTotalCost()  = m_pcRdCost->calcRdCost( rpcBestCU->getTotalBits(), rpcBestCU->getTotalDistortion() );
+      }
       m_pcRDGoOnSbacCoder->store(m_pppcRDSbacCoder[uiDepth][CI_NEXT_BEST]);
     }
 #if  NH_3D_FAST_TEXTURE_ENCODING
@@ -1548,7 +1652,7 @@ Void TEncCu::finishCU( TComDataCU* pcCU, UInt uiAbsPartIdx )
  */
 Int TEncCu::xComputeQP( TComDataCU* pcCU, UInt uiDepth )
 {
-  Int iBaseQp = pcCU->getSlice()->getSliceQp();
+  Int iBaseQp = pcCU->getSlice()->getSliceQp();//CU的QP也是用得Slice默认QP
   Int iQpOffset = 0;
   if ( m_pcEncCfg->getUseAdaptiveQP() )
   {

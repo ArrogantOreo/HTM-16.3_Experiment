@@ -2333,7 +2333,7 @@ Void TComVPS::deriveTargetLayerIdList( Int i )
 
 Bool TComVPS::inferOutputLayerFlag( Int i, Int j ) const
 {
-  Bool outputLayerFlag; 
+  Bool outputLayerFlag = false; 
   switch ( getDefaultOutputLayerIdc( ) )
   {
   case 0:
@@ -4862,11 +4862,11 @@ ParameterSetManager::ParameterSetManager()
 , m_spsMap(MAX_NUM_SPS)
 , m_ppsMap(MAX_NUM_PPS)
 #if !NH_MV
-, m_activeSPSId(-1)
+, m_activeVPSId(-1)
 #else
 , m_spsActiveForLayer(MAX_NUM_LAYERS)
 #endif
-, m_activeVPSId(-1)
+, m_activeSPSId(-1)
 {
 #if NH_MV  
   for (Int i = 0; i < MAX_NUM_LAYERS; i++ )

@@ -1928,7 +1928,7 @@ Void TDecTop::initFromActiveVps( const TComVPS* vps )
 #endif 
 
 #if JVET_AH0046
-      if (profileIdc == Profile::MULTIVIEWMAIN || profileIdc == Profile::MULTIVIEWEXTENDED || Profile::MULTIVIEWEXTENDED10
+      if ( (profileIdc == Profile::MULTIVIEWMAIN) || (profileIdc == Profile::MULTIVIEWEXTENDED) || (profileIdc == Profile::MULTIVIEWEXTENDED10)
 #else
       if (   profileIdc == Profile::MULTIVIEWMAIN
 #endif  // JVET_AH0046

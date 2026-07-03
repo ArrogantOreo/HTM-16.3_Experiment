@@ -346,10 +346,11 @@ Void SEILayersNotPresent::setupFromCfgFile(const TChar* cfgFile)
 
   // TBD: Add default values for which layers, POCS, Tids or Nalu types the SEI should be send.
   // This SEI message doesn't need to be added by default to any Layer / POC / NAL Unit / T Layer. Not sure if empty is right.
-  defAppLayerIds    .empty( );
-  defAppPocs        .empty( );
-  defAppTids        .empty( );
-  defAppVclNaluTypes.empty( );
+  // KJS: The code below does not do anything except giving a warning
+  //defAppLayerIds    .empty( );
+  //defAppPocs        .empty( );
+  //defAppTids        .empty( );
+  //defAppVclNaluTypes.empty( );
 
   Int      defSeiNaluId                  = 0;
   Int      defPositionInSeiNalu          = 0;
@@ -405,10 +406,11 @@ Void SEIInterLayerConstrainedTileSets::setupFromCfgFile(const TChar* cfgFile)
   IntAry1d defAppLayerIds, defAppPocs, defAppTids, defAppVclNaluTypes;
 
   // TBD: Add default values for which layers, POCS, Tids or Nalu types the SEI should be send.
-  defAppLayerIds    .empty( );
+  // KJS: calls to empty() don't do anything here except causing a warning
+  //defAppLayerIds    .empty( );
   defAppPocs        .push_back( 0 );
-  defAppTids        .empty( );
-  defAppVclNaluTypes.empty( );
+  //defAppTids        .empty( );
+  //defAppVclNaluTypes.empty( );
 
   Int      defSeiNaluId                  = 0;
   Int      defPositionInSeiNalu          = 0;

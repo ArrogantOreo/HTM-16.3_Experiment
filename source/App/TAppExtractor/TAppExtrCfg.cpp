@@ -125,6 +125,6 @@ Void TAppExtrCfg::xSplitUIntString( const std::string& rString, std::set<UInt>& 
      cElement = strtok( NULL, "," );
   }
 
-  delete cString;
+  delete [] cString;
 }
 

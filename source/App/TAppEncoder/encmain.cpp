@@ -51,7 +51,8 @@
 
 int main(int argc, char* argv[])
 {
-  TAppEncTop  cTAppEncTop;
+  // App 层（Application，应用层）：负责和操作系统打交道，比如读写 YUV 文件、解析 .cfg 配置文件、统计时间。前缀通常是 TApp...（比如此处的 TAppEncTop）。
+  TAppEncTop  cTAppEncTop;// 顶层编码函数
 
   // print information
   fprintf( stdout, "\n" );
@@ -73,11 +74,13 @@ int main(int argc, char* argv[])
   fprintf( stdout, "Use the HEVC_EXT define to select between MV- and 3D-HEVC. \n\n" );  
 #endif
   // create application encoder class
-  cTAppEncTop.create();
+  cTAppEncTop.create(); //创建顶层编码函数类 初始化内部的核心组件(各种缓存器、编码实例)
 
   // parse configuration
   try
   {
+    // parseCfg 函数会把 .cfg 里的比如 QP=32, MaxCuDQPDepth=0 全部读取进来，
+    // 并赋值给大管家内部的参数变量。如果解析失败（比如敲错了参数名），返回 false
     if(!cTAppEncTop.parseCfg( argc, argv ))
     {
       cTAppEncTop.destroy();
@@ -101,18 +104,18 @@ int main(int argc, char* argv[])
   EnvVar::printEnvVarInUse();
 #endif
 
-  // starting time
+  // starting time 开始编码
   Double dResult;
-  clock_t lBefore = clock();
+  clock_t lBefore = clock();// 打点：记录编码开始的系统时钟滴答数
 
   // call encoding function
-  cTAppEncTop.encode();
+  cTAppEncTop.encode();// 总的编码入口
 
   // ending time
   dResult = (Double)(clock()-lBefore) / CLOCKS_PER_SEC;
   printf("\n Total Time: %12.3f sec.\n", dResult);
 
-  // destroy application encoder class
+  // destroy application encoder class 释放所有 YUV 缓存、编码树内存、文件句柄等
   cTAppEncTop.destroy();
 
   return 0;

@@ -68,10 +68,10 @@ TAppEncTop::TAppEncTop()
 #if NH_MV
   m_vps = new TComVPS; 
 #else
-  m_iFrameRcvd = 0;
+  m_iFrameRcvd = 0; //已接收（读取）的帧数
 #endif
-  m_totalBytes = 0;
-  m_essentialBytes = 0;
+  m_totalBytes = 0; //统计写入的码流总字节数
+  m_essentialBytes = 0; //统计核心码流字节数
 }
 
 TAppEncTop::~TAppEncTop()
@@ -84,13 +84,15 @@ TAppEncTop::~TAppEncTop()
 #endif
 
 }
-
+// ====================================================================================================================
+// xInitLibCfg: 将 App 层的配置（你在 .cfg 里写的参数）传递给底层 Lib 层 (TEncTop)
+// ====================================================================================================================
 Void TAppEncTop::xInitLibCfg()
 {
 #if NH_MV
   TComVPS& vps = (*m_vps);   
 #else
-  TComVPS vps;
+  TComVPS vps; // 创建一个局部的 VPS（视频参数集）对象
 #endif
   
 #if NH_3D
@@ -124,16 +126,18 @@ Void TAppEncTop::xInitLibCfg()
     vps.setMaxDecPicBuffering             ( maxDecPicBuffering ,i );
   }
 #else
+  //                                       设置 VPS 的基本时间层参数 (Temporal Layers)
   vps.setMaxTLayers                                               ( m_maxTempLayer );
   if (m_maxTempLayer == 1)
   {
     vps.setTemporalNestingFlag(true);
   }
-  vps.setMaxLayers                                                ( 1 );
+  vps.setMaxLayers                                                ( 1 ); // 纯 HM 只有 1 个 Layer（区别于多视角的多个 Layer）
+  // 配置 DPB (解码图片缓存) 在不同时间层的重排序帧数和最大缓存量
   for(Int i = 0; i < MAX_TLAYER; i++)
   {
-    vps.setNumReorderPics                                         ( m_numReorderPics[i], i );
-    vps.setMaxDecPicBuffering                                     ( m_maxDecPicBuffering[i], i );
+    vps.setNumReorderPics                                         ( m_numReorderPics[i], i );//重排序帧数
+    vps.setMaxDecPicBuffering                                     ( m_maxDecPicBuffering[i], i );//最大缓存量
   }
 #endif
 #if NH_MV
@@ -331,7 +335,7 @@ Void TAppEncTop::xInitLibCfg()
 
     m_cTEncTop.setIvPicLists                   ( &m_ivPicLists ); 
 #endif  // NH_MV
-  m_cTEncTop.setVPS(&vps);
+  m_cTEncTop.setVPS(&vps); // 将刚才配好的 vps 喂给底层的 TEncTop
 
 #if NH_3D
   m_cTEncTop.setDLT(dlt);
@@ -358,6 +362,9 @@ Void TAppEncTop::xInitLibCfg()
   m_cTEncTop.setOnePictureOnlyConstraintFlag                      ( m_onePictureOnlyConstraintFlags [0] );
   m_cTEncTop.setLowerBitRateConstraintFlag                        ( m_lowerBitRateConstraintFlags   [0] );
 #else
+  // -------------------------------------------------------------------------
+  // 极其漫长的参数搬运工过程：将 cfg 解析出的参数，全部 set 进 TEncTop
+  // -------------------------------------------------------------------------
   m_cTEncTop.setProfile                                           ( m_profile);
   m_cTEncTop.setLevel                                             ( m_levelTier, m_level);
   m_cTEncTop.setProgressiveSourceFlag                             ( m_progressiveSourceFlag);
@@ -932,16 +939,20 @@ Void TAppEncTop::xCreateLib()
     m_acTEncTopList[layer]->create();
   }
 #else
-  // Video I/O
+  // Video I/O 
+  // // 1. 打开输入的源 YUV 文件 (只读模式)                   读入yuv文件bit深度
   m_cTVideoIOYuvInputFile.open( m_inputFileName,     false, m_inputBitDepth, m_MSBExtendedBitDepth, m_internalBitDepth );  // read  mode
-  m_cTVideoIOYuvInputFile.skipFrames(m_FrameSkip, m_inputFileWidth, m_inputFileHeight, m_InputChromaFormatIDC);
 
+  //根据配置跳过指定的帧数 (skipFrames)
+  m_cTVideoIOYuvInputFile.skipFrames(m_FrameSkip, m_inputFileWidth, m_inputFileHeight, m_InputChromaFormatIDC);
+  //在命令里配置了输出重构 YUV (-o _rec.yuv)，则打开它 (只写模式)
   if (!m_reconFileName.empty())
-  {
+  { //                                                  写入yuv文件bit深度
     m_cTVideoIOYuvReconFile.open(m_reconFileName, true, m_outputBitDepth, m_outputBitDepth, m_internalBitDepth);  // write mode
   }
 
   // Neo Decoder
+  // 执行真正的内存大分配 (根据 YUV 宽高创建内部四叉树、像素缓存)
   m_cTEncTop.create();
 #endif
 }
@@ -969,10 +980,12 @@ Void TAppEncTop::xDestroyLib()
   }
 #else
   // Video I/O
+  // 关闭 YUV 文件读写句柄
   m_cTVideoIOYuvInputFile.close();
   m_cTVideoIOYuvReconFile.close();
 
   // Neo Decoder
+  // 销毁底层核心库内存
   m_cTEncTop.destroy();
 #endif
 }
@@ -989,6 +1002,7 @@ Void TAppEncTop::xInitLib(Bool isFieldCoding)
 #endif
   }
 #else
+// 初始化底层的 SPS/PPS 等序列级结构
   m_cTEncTop.init(isFieldCoding);
 #endif
 }
@@ -1007,6 +1021,7 @@ Void TAppEncTop::xInitLib(Bool isFieldCoding)
  */
 Void TAppEncTop::encode()
 {
+  // 1. 打开用于保存最终 H.265 码流的 .bin 文件 (二进制只写模式)
   fstream bitstreamFile(m_bitstreamFileName.c_str(), fstream::binary | fstream::out);
   if (!bitstreamFile)
   {
@@ -1015,13 +1030,18 @@ Void TAppEncTop::encode()
   }
 
 #if !NH_MV
+  // 声明原图指针
   TComPicYuv*       pcPicYuvOrg = new TComPicYuv;
 #endif
+  // 声明重构图指针
   TComPicYuv*       pcPicYuvRec = NULL;
 
   // initialize internal class & member variables
+  // 读入.cfg配置文件参数
   xInitLibCfg();
+  // 读入YUV文件,并根据要求生成yuv文件
   xCreateLib();
+  // 初始化底层的 SPS/PPS 等序列级结构
   xInitLib(m_isField);
 #if NH_MV
   printChromaFormat();
@@ -1043,12 +1063,16 @@ Void TAppEncTop::encode()
     flush.push_back( false );
   }
 #else
+  //已编码帧数
   Int   iNumEncoded = 0;
+  //判断是否压完了所有帧
   Bool  bEos = false;
 #endif
+  // 色度空间采样
   const InputColourSpaceConversion ipCSC  =  m_inputColourSpaceConvert;
   const InputColourSpaceConversion snrCSC = (!m_snrInternalColourSpace) ? m_inputColourSpaceConvert : IPCOLOURSPACE_UNCHANGED;
 
+  // 存放当前帧压缩后产生的网络抽象层单元 (NALU)
   list<AccessUnit> outputAccessUnits; ///< list of access units to write out.  is populated by the encoding process
   
 #if NH_MV
@@ -1061,6 +1085,7 @@ Void TAppEncTop::encode()
     picYuvTrueOrg[d].create( m_iSourceWidths[d], m_isField ? m_iSourceHeightOrgs[d] : m_iSourceHeights[d], m_chromaFormatIDCs[d], m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[d], true );
   }
 #else
+  // 创建YUV类，存储传入的YUV画面
   TComPicYuv cPicYuvTrueOrg;
 
   // allocate original YUV buffer
@@ -1069,9 +1094,11 @@ Void TAppEncTop::encode()
     pcPicYuvOrg->create  ( m_iSourceWidth, m_iSourceHeightOrg, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
     cPicYuvTrueOrg.create(m_iSourceWidth, m_iSourceHeightOrg, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true);
   }
-  else
-  {
+  else //else 分支（绝大多数情况，帧编码）：当你处理自动驾驶、手机拍摄或现代监控视频时，视频都是一整帧一整帧的。
+  {    //系统使用的是 m_iSourceHeight（经过内部对齐或参数微调后的标准编码高度）来分配一整块帧内存。
+    //对原图进行压缩修改                                        色度采样格式      CTU（最大编码单元）的宽和高        四叉树的最大划分深度   安全边界（Margin）防止搜索框跑出画面
     pcPicYuvOrg->create  ( m_iSourceWidth, m_iSourceHeight, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
+    //原图备份，用来跟重构图进行逐像素对减 计算PSNR
     cPicYuvTrueOrg.create(m_iSourceWidth, m_iSourceHeight, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
   }
 #endif
@@ -1173,10 +1200,13 @@ Void TAppEncTop::encode()
     m_acTEncTopList[layer]->printSummary(m_isField);
   }
 #else
-
+// =========================================================================
+  // 🔥 核心循环：只要还没到结尾 (bEos == false)，就一直压，一直没有处理完
+  // =========================================================================
   while ( !bEos )
   {
     // get buffers
+    // 从 GOP 环形队列里拿出一个重构帧缓存块
     xGetBuffer(pcPicYuvRec);
     // read input YUV file
 #if EXTENSION_360_VIDEO
@@ -1189,38 +1219,50 @@ Void TAppEncTop::encode()
       m_cTVideoIOYuvInputFile.read( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, m_InputChromaFormatIDC, m_bClipInputVideoToRec709Range );
     }
 #else
-    m_cTVideoIOYuvInputFile.read( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, m_InputChromaFormatIDC, m_bClipInputVideoToRec709Range );
+    // 从磁盘读取一帧 YUV 原始数据，塞进 pcPicYuvOrg              色度采样 边界填充 硬编码色度采样 默认fasle
+    m_cTVideoIOYuvInputFile.read( pcPicYuvOrg, &cPicYuvTrueOrg, ipCSC, m_aiPad, CHROMA_420, m_bClipInputVideoToRec709Range );
+    // ================== 硬核探针 ==================
+    Pel* pU = pcPicYuvOrg->getAddr(COMPONENT_Cb);
+    printf("\n[内存探针] 成功读取一帧！当前 U 通道前 3 个像素值: %d, %d, %d\n\n", pU[0], pU[1], pU[2]);
+    // ==============================================
 #endif
 
     // increase number of received frames
-    m_iFrameRcvd++;
+    // 已读取帧数 + 1
+    m_iFrameRcvd++; 
 
+    // 检查是否已经达到了目标编码帧数 (--frames 设定的值)
     bEos = (m_isField && (m_iFrameRcvd == (m_framesToBeEncoded >> 1) )) || ( !m_isField && (m_iFrameRcvd == m_framesToBeEncoded) );
 
     Bool flush = 0;
     // if end of file (which is only detected on a read failure) flush the encoder of any queued pictures
+    // 如果物理文件到底了 (EOF)，强行结束并刷出缓存中的帧
     if (m_cTVideoIOYuvInputFile.isEof())
     {
-      flush = true;
-      bEos = true;
-      m_iFrameRcvd--;
-      m_cTEncTop.setFramesToBeEncoded(m_iFrameRcvd);
+      flush = true;//文件流已经读完
+      bEos = true;//目标编码帧数 true
+      m_iFrameRcvd--;//编码数--
+      m_cTEncTop.setFramesToBeEncoded(m_iFrameRcvd);//设置返回编码帧数
     }
 
     // call encoding function for one frame
     if ( m_isField )
-    {
+    { //老实光栅扫描不用管
+      //场编码
       m_cTEncTop.encode( bEos, flush ? 0 : pcPicYuvOrg, flush ? 0 : &cPicYuvTrueOrg, snrCSC, m_cListPicYuvRec, outputAccessUnits, iNumEncoded, m_isTopFieldFirst );
     }
     else
-    {
+    { // 🚀 最核心的一声枪响！呼叫底层的 encode 压缩这一帧。
+      // 这行代码执行完毕后，当前帧就被彻底切块、量化、熵编码完毕了。
+      // 帧编码                                                                  质量评估色彩转换 重构帧缓存环形队列/DPB 网络层码流   实际吐出的编码帧数量
       m_cTEncTop.encode( bEos, flush ? 0 : pcPicYuvOrg, flush ? 0 : &cPicYuvTrueOrg, snrCSC, m_cListPicYuvRec, outputAccessUnits, iNumEncoded );
     }
 
     // write bistream to file if necessary
     if ( iNumEncoded > 0 )
-    {
+    { // 如果产生了合法的编码帧数据，将其写入 .bin 文件
       xWriteOutput(bitstreamFile, iNumEncoded, outputAccessUnits);
+      // 清空，准备装下一帧的数据
       outputAccessUnits.clear();
     }
     // temporally skip frames
@@ -1229,7 +1271,7 @@ Void TAppEncTop::encode()
       m_cTVideoIOYuvInputFile.skipFrames(m_temporalSubsampleRatio-1, m_inputFileWidth, m_inputFileHeight, m_InputChromaFormatIDC);
     }
   }
-
+  // 打印你在屏幕上看到的那个巨大的率失真 (RD) 统计表格
   m_cTEncTop.printSummary(m_isField);
 #endif
 
@@ -1245,6 +1287,7 @@ Void TAppEncTop::encode()
   }
 #else
   // delete original YUV buffer
+  // 释放刚刚 new 出来的原图内存
   pcPicYuvOrg->destroy();
   delete pcPicYuvOrg;
   pcPicYuvOrg = NULL;
@@ -1257,6 +1300,7 @@ Void TAppEncTop::encode()
 #endif
 
   // delete buffers & classes
+  // 清理底层结构，打印码率统计
   xDeleteBuffer();
   xDestroyLib();
 
@@ -1300,17 +1344,22 @@ Void TAppEncTop::xGetBuffer( TComPicYuv*& rpcPicYuvRec)
   {
     rpcPicYuvRec = m_cListPicYuvRec[layer]->popFront();
 #else
+  // 这是一个基于 GOP 大小的“环形缓存池”。
+  // 为了防止内存爆炸，HM 只在内存里保持 GOP 大小的重构帧。
   if ( m_cListPicYuvRec.size() >= (UInt)m_iGOPSize ) // buffer will be 1 element longer when using field coding, to maintain first field whilst processing second.
   {
+    // 如果满了，把最老的一帧踢出来复用
     rpcPicYuvRec = m_cListPicYuvRec.popFront();
 #endif
   }
   else
   {
+    // 没满就继续 new
     rpcPicYuvRec = new TComPicYuv;
 #if NH_MV
     rpcPicYuvRec->create( m_iSourceWidths[ repFormatIdx ], m_iSourceHeights[ repFormatIdx ], m_chromaFormatIDCs[ repFormatIdx ], m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth[repFormatIdx], true );
 #else
+    // new新的重构帧
     rpcPicYuvRec->create( m_iSourceWidth, m_iSourceHeight, m_chromaFormatIDC, m_uiMaxCUWidth, m_uiMaxCUHeight, m_uiMaxTotalCUDepth, true );
 #endif
 
@@ -1318,6 +1367,7 @@ Void TAppEncTop::xGetBuffer( TComPicYuv*& rpcPicYuvRec)
 #if NH_MV
   m_cListPicYuvRec[layer]->pushBack( rpcPicYuvRec );
 #else
+  // 把新生成的重构帧放到队尾
   m_cListPicYuvRec.pushBack( rpcPicYuvRec );
 #endif
 }
@@ -1376,7 +1426,7 @@ Void TAppEncTop::xWriteOutput(std::ostream& bitstreamFile, Int iNumEncoded, cons
     TComList<TComPicYuv*>::iterator iterPicYuvRec = m_cListPicYuvRec.end();
     list<AccessUnit>::const_iterator iterBitstream = accessUnits.begin();
 #endif
-
+    // 找到刚刚被编码的那一帧重构画面
     for ( i = 0; i < iNumEncoded; i++ )
     {
       --iterPicYuvRec;
@@ -1384,6 +1434,7 @@ Void TAppEncTop::xWriteOutput(std::ostream& bitstreamFile, Int iNumEncoded, cons
 
     for ( i = 0; i < iNumEncoded/2; i++ )
     {
+      // 取出重构图
       TComPicYuv*  pcPicYuvRecTop  = *(iterPicYuvRec++);
       TComPicYuv*  pcPicYuvRecBottom  = *(iterPicYuvRec++);
 
@@ -1411,16 +1462,17 @@ Void TAppEncTop::xWriteOutput(std::ostream& bitstreamFile, Int iNumEncoded, cons
   }
 #else
       if (!m_reconFileName.empty())
-      {
+      {// 1. 写重构图：如果你配置了输出重构 YUV 文件，就把它写进去
         m_cTVideoIOYuvReconFile.write( pcPicYuvRecTop, pcPicYuvRecBottom, ipCSC, m_confWinLeft, m_confWinRight, m_confWinTop, m_confWinBottom, NUM_CHROMA_FORMAT, m_isTopFieldFirst );
       }
-
+      // 2. 写码流：取出当前的 NALU (网络抽象层单元)，按照 Annex B 格式 (就是带 00 00 00 01 头的格式) 写入 .bin
       const AccessUnit& auTop = *(iterBitstream++);
       const vector<UInt>& statsTop = writeAnnexB(bitstreamFile, auTop);
       rateStatsAccum(auTop, statsTop);
 
       const AccessUnit& auBottom = *(iterBitstream++);
       const vector<UInt>& statsBottom = writeAnnexB(bitstreamFile, auBottom);
+      // 累加字节数，用于最后算 Bitrate
       rateStatsAccum(auBottom, statsBottom);
     }
 #endif

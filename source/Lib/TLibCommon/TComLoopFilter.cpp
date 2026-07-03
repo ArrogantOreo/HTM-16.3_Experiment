@@ -169,6 +169,9 @@ Void TComLoopFilter::loopFilterPic( TComPic* pcPic )
 */
 Void TComLoopFilter::xDeblockCU( TComDataCU* pcCU, UInt uiAbsZorderIdx, UInt uiDepth, DeblockEdgeDir edgeDir )
 {
+  assert(edgeDir<2);
+  assert(edgeDir>=0);
+
   if(pcCU->getPic()==0||pcCU->getPartitionSize(uiAbsZorderIdx)==NUMBER_OF_PART_SIZES)
   {
     return;

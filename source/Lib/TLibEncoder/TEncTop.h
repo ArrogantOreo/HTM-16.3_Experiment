@@ -149,7 +149,7 @@ protected:
   Void  xGetNewPicBuffer  ( TComPic*& rpcPic, Int ppsId ); ///< get picture buffer which will be processed. If ppsId<0, then the ppsMap will be queried for the first match.
   Void  xInitVPS          (TComVPS &vps, const TComSPS &sps); ///< initialize VPS from encoder options
   Void  xInitSPS          (TComSPS &sps);                 ///< initialize SPS from encoder options
-  Void  xInitPPS          (TComPPS &pps, const TComSPS &sps) const; ///< initialize PPS from encoder options
+  Void  xInitPPS          (TComPPS &pps, const TComSPS &sps); ///< initialize PPS from encoder options
   Void  xInitScalingLists (TComSPS &sps, TComPPS &pps);   ///< initialize scaling lists
   Void  xInitHrdParameters(TComSPS &sps);                 ///< initialize HRD parameters
 

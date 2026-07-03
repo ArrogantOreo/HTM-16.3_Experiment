@@ -119,16 +119,6 @@ Void TAppDecTop::destroy()
   xDestroyDecLib();
 #endif
   m_bitstreamFileName.clear();
-#if NH_MV
-  for (Int decIdx = 0; decIdx < m_numDecoders; decIdx++)
-  {
-    if (m_pchReconFiles[decIdx])
-    {
-      free (m_pchReconFiles[decIdx]);
-      m_pchReconFiles[decIdx] = NULL;
-    }
-  }
-#endif
   m_reconFileName.clear();
 #if NH_3D
   if (m_pchScaleOffsetFile)
@@ -2712,17 +2702,15 @@ Int TAppDecTop::xGetDecoderIdx( Int layerId, Bool createFlag /*= false */ )
     // append pic list of new decoder to PicLists
 
     // create recon file related stuff
-    TChar* pchTempFilename = NULL;
+    std::string tempFilename;
     if ( !m_reconFileName.empty() )
     {
-      TChar buffer[4];
-      sprintf(buffer,"_%i", layerId );
       assert ( !m_reconFileName.empty() );
-      xAppendToFileNameEnd( m_reconFileName.c_str() , buffer, pchTempFilename );
+      tempFilename = xAppendLayerIdToFileName (m_reconFileName, layerId);
       assert( m_pchReconFiles.size() == m_numDecoders );
     }
 
-    m_pchReconFiles.push_back( pchTempFilename );
+    m_pchReconFiles.push_back( tempFilename );
 
     m_tVideoIOYuvReconFile[ decIdx ] = new TVideoIOYuv;
     m_reconOpen           [ decIdx ] = false;
@@ -3014,7 +3002,7 @@ Void TAppDecTop::xCropAndOutput( TComPic* curPic )
     xOpenReconFile( curPic );
   }
 
-  if ( m_pchReconFiles[ decIdx ] )
+  if ( ! m_pchReconFiles[ decIdx ].empty() )
   {
     const Window &conf    = curPic->getConformanceWindow();
     const Window  defDisp = m_respectDefDispWindow ? curPic->getDefDisplayWindow() : Window();

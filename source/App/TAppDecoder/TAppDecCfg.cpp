@@ -215,20 +215,12 @@ Bool TAppDecCfg::parseCfg( Int argc, TChar* argv[] )
 }
 
 #if NH_MV
-Void TAppDecCfg::xAppendToFileNameEnd( const TChar* pchInputFileName, const TChar* pchStringToAppend, TChar*& rpchOutputFileName)
+std::string TAppDecCfg::xAppendLayerIdToFileName(std::string fileName, Int layerId)
 {
-  size_t iInLength     = strlen(pchInputFileName);
-  size_t iAppendLength = strlen(pchStringToAppend); 
-
-  rpchOutputFileName = (TChar*) malloc(iInLength+iAppendLength+1);                        
-  const TChar* pCDot = strrchr(pchInputFileName,'.');         
-  pCDot = pCDot ? pCDot : pchInputFileName + iInLength;        
-  size_t iCharsToDot = pCDot - pchInputFileName ; 
-  size_t iCharsToEnd = iInLength - iCharsToDot;         
-  strncpy(rpchOutputFileName                            ,  pchInputFileName            , iCharsToDot  );
-  strncpy(rpchOutputFileName+ iCharsToDot               ,  pchStringToAppend           , iAppendLength); 
-  strncpy(rpchOutputFileName+ iCharsToDot+iAppendLength ,  pchInputFileName+iCharsToDot, iCharsToEnd  );        
-  rpchOutputFileName[iInLength+iAppendLength] = '\0';          
+  const size_t      pos         = fileName.find_last_of('.');
+  const std::string layerString = std::string("_") + std::to_string(layerId);
+  fileName.insert(pos, layerString);
+  return fileName;
 }
 #endif
 //! \}
